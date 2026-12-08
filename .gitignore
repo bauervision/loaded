@@ -1,0 +1,15 @@
+node_modules/
+.pnpm-store/
+dist/
+.firebase/
+*.local
+*.tsbuildinfo
+firebase-debug.log*
+test-results/
+playwright-report/
+# Agent-generated private working reports and diagnostics
+.agent/
+agent-reports/
+*.agent-report.md
+# Local Firebase deploy config (site binding)
+firebase.local.json

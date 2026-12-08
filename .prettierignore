@@ -1,0 +1,9 @@
+dist
+node_modules
+.pnpm-store
+.firebase
+test-results
+playwright-report
+pnpm-lock.yaml
+firebase-debug.log
+*.tsbuildinfo
