@@ -1078,10 +1078,33 @@ export default function PlannedEditor({
         placeholder="e.g. Strength Training"
         onChange={(e) => setWorkout({ name: e.target.value })}
       />
+      <button
+        type="button"
+        className="timer-toggle-row"
+        role="switch"
+        aria-checked={Boolean(w.timed)}
+        onClick={() => setWorkout({ timed: w.timed ? undefined : true })}
+      >
+        <span>
+          <strong>Timed workout</strong>
+          <small>
+            {w.timed
+              ? "Speed goal — finishing faster beats your previous time"
+              : "Standard pace — staying longer counts as more work"}
+          </small>
+        </span>
+        <span className={`switch ${w.timed ? "on" : ""}`} aria-hidden="true">
+          <span />
+        </span>
+      </button>
       <div className="timing-grid">
         <NumField
           label="Workout target minutes"
-          visibleLabel="Workout target (min) · optional"
+          visibleLabel={
+            w.timed
+              ? "Target time to beat (min) · optional"
+              : "Workout target (min) · optional"
+          }
           value={w.plannedMinutes}
           min={1}
           max={PLAN_LIMITS.minutes}

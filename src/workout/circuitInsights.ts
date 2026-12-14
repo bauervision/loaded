@@ -32,22 +32,26 @@ export type CircuitComparison = {
   /** Milliseconds per round when duration > 0 and rounds > 0. */
   msPerRound: number | null;
   status: PaceStatus;
+  /** Visual/coaching tone: strong = good improvement, push = room to improve. */
+  tone: "strong" | "push" | "neutral";
   /** Prior sessions matched for this circuit (newest first). */
   priorCount: number;
   lastDurationMs: number | null;
   lastRounds: number;
   avgDurationMs: number | null;
-  /** Signed delta against the reference baseline (positive = longer/slower). */
+  /** Signed delta against the reference baseline (positive = longer). */
   deltaMs: number | null;
-  /** Short badge text, e.g. "+3:00 vs last" or "-3:30 vs avg". */
+  /** Short badge text, e.g. "+3:00 longer" or "-3:00 faster". */
   badge: string | null;
   /** Clear human-readable coaching takeaway for this circuit. */
   message: string | null;
 };
 
 export type ActiveCircuitCue = {
+  /** Stable key so the toast knows when a distinct new cue should appear. */
+  key: string;
   tone: "push" | "strong" | "neutral";
-  /** Concise headline shown on the active circuit card. */
+  /** Concise headline shown in the auto-clearing toast. */
   text: string;
   /** Optional secondary benchmark detail (e.g. "Usual 15:00 · 5 rds"). */
   detail: string | null;
@@ -255,10 +259,12 @@ function classifyDurationPace(
 }
 
 /**
- * Computes the live coaching cue for the currently active circuit.
- * - While running over baseline (+10% & meaningful), alerts live pace drift.
- * - Otherwise surfaces prior-session trend (e.g. "Last time took 18:00 — step
- *   it up today!" when the previous run slipped against earlier runs).
+ * Computes the live coaching toast cue for the currently active circuit.
+ * - For `timed: true` workouts: faster is better (alerts when running over pace,
+ *   and explicitly coaches "finish faster" when last time was slower).
+ * - For standard workouts (`timed` falsy): staying longer / doing more work is
+ *   better (coaches "stay with it longer" when last time was shorter, and
+ *   celebrates when surpassing usual duration).
  */
 export function activeCircuitCue(
   session: PlannedSession,
@@ -269,10 +275,22 @@ export function activeCircuitCue(
   const block = session.blocks[blockIndex];
   if (!block) return null;
 
+  const timedGoal = Boolean(session.timed);
   const prior = getCircuitHistory(history, session.plannedWorkoutId, block, {
     excludeSessionId: session.id,
   });
-  if (prior.length === 0) return null;
+
+  if (prior.length === 0) {
+    if (timedGoal && session.plannedMinutes !== null && blockIndex === 0) {
+      return {
+        key: `${block.id}:target`,
+        tone: "neutral",
+        text: `Timed workout — aim to finish under ${session.plannedMinutes} min`,
+        detail: null,
+      };
+    }
+    return null;
+  }
 
   const recent = prior.slice(0, MAX_BASELINE_RUNS);
   const last = recent[0];
@@ -293,24 +311,34 @@ export function activeCircuitCue(
   }
   const detail = detailParts.length > 0 ? detailParts.join(" · ") : null;
 
-  // Live overrun detection while currently running this circuit.
+  // Live milestone when elapsed surpasses baseline meaningfully.
   const overrun = currentElapsed - refMs;
   const sameOrFewerRounds =
     last.rounds === 0 || currentRounds === 0 || currentRounds <= last.rounds;
   if (
     session.status === "active" &&
     overrun > 0 &&
-    sameOrFewerRounds &&
     isMeaningfulDelta(overrun, refMs)
   ) {
-    return {
-      tone: "push",
-      text: `Running ${formatSignedDelta(overrun)} over your ${formatCompactDuration(refMs)} ${refLabel} — push through!`,
-      detail,
-    };
+    if (timedGoal && sameOrFewerRounds) {
+      return {
+        key: `${block.id}:overrun`,
+        tone: "push",
+        text: `Running ${formatSignedDelta(overrun)} past your ${formatCompactDuration(refMs)} ${refLabel} — push to finish faster!`,
+        detail,
+      };
+    }
+    if (!timedGoal) {
+      return {
+        key: `${block.id}:surpassed`,
+        tone: "strong",
+        text: `Passed your ${formatCompactDuration(refMs)} ${refLabel} (+${formatCompactDuration(overrun)} more work) — strong session!`,
+        detail,
+      };
+    }
   }
 
-  // Starting / early-in-circuit coaching based on how last time went vs earlier runs.
+  // Starting / entering circuit cue based on how last time went vs earlier runs.
   if (recent.length >= 2) {
     const earlier = recent.slice(1);
     const earlierAvg = average(earlier.map((r) => r.durationMs));
@@ -327,37 +355,71 @@ export function activeCircuitCue(
     );
     const lastText = formatCompactDuration(last.durationMs);
     const earlierText = formatCompactDuration(earlierAvg);
-    if (lastTrend.status === "slower") {
+
+    if (timedGoal) {
+      if (lastTrend.status === "slower") {
+        return {
+          key: `${block.id}:start`,
+          tone: "push",
+          text: `Last time took ${lastText} (${formatSignedDelta(lastTrend.deltaMs)} slower than ${earlierText}) — aim to finish faster today!`,
+          detail,
+        };
+      }
+      if (lastTrend.status === "faster") {
+        return {
+          key: `${block.id}:start`,
+          tone: "strong",
+          text: `Last time: ${lastText} (${formatSignedDelta(lastTrend.deltaMs)} faster than ${earlierText}) — keep that speed!`,
+          detail,
+        };
+      }
       return {
+        key: `${block.id}:start`,
+        tone: "neutral",
+        text: `Last time: ${lastText} — aim to finish faster today`,
+        detail:
+          last.rounds > 0
+            ? `Last ${formatRoundsLabel(last.rounds)} · Usual ${formatCompactDuration(avgMs)}`
+            : `Usual ${formatCompactDuration(avgMs)}`,
+      };
+    }
+
+    if (lastTrend.status === "faster") {
+      return {
+        key: `${block.id}:start`,
         tone: "push",
-        text: `Last time took ${lastText} (${formatSignedDelta(lastTrend.deltaMs)} vs ${earlierText} prior) — step it up today!`,
+        text: `Last time was ${lastText} (${formatCompactDuration(Math.abs(lastTrend.deltaMs))} shorter than ${earlierText}) — stay with it longer today!`,
         detail,
       };
     }
-    if (lastTrend.status === "faster") {
+    if (lastTrend.status === "slower") {
       return {
+        key: `${block.id}:start`,
         tone: "strong",
-        text: `Last time: ${lastText} (${formatSignedDelta(lastTrend.deltaMs)} faster than ${earlierText}) — keep that pace!`,
+        text: `Last time you put in ${lastText} (+${formatCompactDuration(Math.abs(lastTrend.deltaMs))} longer than ${earlierText}) — match it or stay even longer!`,
         detail,
       };
     }
     return {
+      key: `${block.id}:start`,
       tone: "neutral",
-      text: `Last time: ${lastText} · Usual ${formatCompactDuration(avgMs)}`,
+      text: `Last time: ${lastText} — aim to match or stay with it longer`,
       detail:
         last.rounds > 0
-          ? `Last ${formatRoundsLabel(last.rounds)} — match or beat your pace`
-          : "Steady pace — match or beat it",
+          ? `Last ${formatRoundsLabel(last.rounds)} · Usual ${formatCompactDuration(avgMs)}`
+          : `Usual ${formatCompactDuration(avgMs)}`,
     };
   }
 
-  // Only 1 prior run: show clear benchmark to beat.
   const lastText = formatCompactDuration(last.durationMs);
   const roundsSuffix =
     last.rounds > 0 ? ` · ${formatRoundsLabel(last.rounds)}` : "";
   return {
+    key: `${block.id}:start`,
     tone: "neutral",
-    text: `Last time: ${lastText}${roundsSuffix} — match or beat it`,
+    text: timedGoal
+      ? `Last time: ${lastText}${roundsSuffix} — aim to finish faster today`
+      : `Last time: ${lastText}${roundsSuffix} — aim to match or stay with it longer`,
     detail: null,
   };
 }
@@ -371,6 +433,7 @@ export function analyzeSessionCircuits(
   history: readonly AnySession[],
 ): SessionCircuitAnalysis {
   const endTs = session.finishedAt ?? session.startedAt;
+  const timedGoal = Boolean(session.timed);
   const hasTrackedData =
     Boolean(session.blockStats && session.blockStats.length > 0) &&
     (session.blocks.length > 1 ||
@@ -398,6 +461,7 @@ export function analyzeSessionCircuits(
         rounds,
         msPerRound,
         status: "first",
+        tone: "neutral",
         priorCount: prior.length,
         lastDurationMs: prior[0]?.durationMs ?? null,
         lastRounds: prior[0]?.rounds ?? 0,
@@ -422,6 +486,7 @@ export function analyzeSessionCircuits(
         rounds,
         msPerRound,
         status: "first",
+        tone: "neutral",
         priorCount: 0,
         lastDurationMs: null,
         lastRounds: 0,
@@ -457,26 +522,58 @@ export function analyzeSessionCircuits(
 
     let badge: string;
     let message: string;
+    let tone: "strong" | "push" | "neutral" = "neutral";
+
     if (pace.comparedByRoundPace && pace.paceDeltaMs !== null) {
       const curRdText = formatCompactDuration(durationMs / rounds);
       const baseRdText = formatCompactDuration(baselineMs / baselineRounds);
       badge = `${formatSignedDelta(pace.paceDeltaMs)}/rd ${refTag}`;
-      if (pace.status === "slower") {
-        message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) vs ${formatRoundsLabel(baselineRounds)} (${baseRdText}/rd ${refWord}) — step up the pace next time.`;
-      } else if (pace.status === "faster") {
-        message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) — faster per round than your ${baseRdText}/rd ${refWord}!`;
+      if (timedGoal) {
+        if (pace.status === "slower") {
+          tone = "push";
+          message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) vs ${formatRoundsLabel(baselineRounds)} (${baseRdText}/rd ${refWord}) — aim for faster rounds next time.`;
+        } else if (pace.status === "faster") {
+          tone = "strong";
+          message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) — faster per round than your ${baseRdText}/rd ${refWord}!`;
+        } else {
+          message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) — steady pace vs ${baseRdText}/rd ${refWord}.`;
+        }
       } else {
-        message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) — steady pace vs ${baseRdText}/rd ${refWord}.`;
+        if (rounds > baselineRounds) {
+          tone = "strong";
+          message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) — more rounds than your ${formatRoundsLabel(baselineRounds)} ${refWord}!`;
+        } else if (rounds < baselineRounds) {
+          tone = "push";
+          message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) vs ${formatRoundsLabel(baselineRounds)} ${refWord} — aim for more rounds next time.`;
+        } else {
+          message = `${formatRoundsLabel(rounds)} (${curRdText}/rd) — steady session vs ${baseRdText}/rd ${refWord}.`;
+        }
       }
-    } else {
-      badge = `${formatSignedDelta(pace.deltaMs)} ${refTag}`;
+    } else if (timedGoal) {
       if (pace.status === "slower") {
-        message = `${formatCompactDuration(Math.abs(pace.deltaMs))} longer than ${refWord} (${refText}) — step it up next time.`;
+        tone = "push";
+        badge = `${formatSignedDelta(pace.deltaMs)} slower`;
+        message = `Finished ${formatCompactDuration(Math.abs(pace.deltaMs))} slower than ${refWord} (${refText}) — aim to finish faster next time.`;
       } else if (pace.status === "faster") {
-        message = `Ran through ${formatCompactDuration(Math.abs(pace.deltaMs))} faster than ${refWord} (${refText})!`;
+        tone = "strong";
+        badge = `${formatSignedDelta(pace.deltaMs)} faster`;
+        message = `Finished ${formatCompactDuration(Math.abs(pace.deltaMs))} faster than ${refWord} (${refText})!`;
       } else {
         badge = `On pace (${refText})`;
         message = `Right on pace with ${refWord} (${refText}).`;
+      }
+    } else {
+      if (pace.status === "slower") {
+        tone = "strong";
+        badge = `${formatSignedDelta(pace.deltaMs)} longer`;
+        message = `Put in ${formatCompactDuration(Math.abs(pace.deltaMs))} more than ${refWord} (${refText}) — great extra work!`;
+      } else if (pace.status === "faster") {
+        tone = "push";
+        badge = `${formatSignedDelta(pace.deltaMs)} shorter`;
+        message = `Finished ${formatCompactDuration(Math.abs(pace.deltaMs))} shorter than ${refWord} (${refText}) — try staying with it longer next time.`;
+      } else {
+        badge = `Steady (${refText})`;
+        message = `Matched ${refWord} (${refText}) — steady work.`;
       }
     }
 
@@ -488,6 +585,7 @@ export function analyzeSessionCircuits(
       rounds,
       msPerRound,
       status: pace.status,
+      tone,
       priorCount: prior.length,
       lastDurationMs: last.durationMs,
       lastRounds: last.rounds,
@@ -501,6 +599,26 @@ export function analyzeSessionCircuits(
   const timedItems = analyzeSessionItemTimers(session, history);
 
   const highlights: { tone: "push" | "strong"; text: string }[] = [];
+
+  if (timedGoal && session.plannedMinutes && session.plannedMinutes > 0) {
+    const totalMs = Math.max(0, endTs - session.startedAt);
+    const targetMs = session.plannedMinutes * 60_000;
+    const diff = totalMs - targetMs;
+    if (Math.abs(diff) >= 10_000) {
+      if (diff <= 0) {
+        highlights.push({
+          tone: "strong",
+          text: `Beat your ${session.plannedMinutes} min target by ${describeNaturalDelta(Math.abs(diff))}!`,
+        });
+      } else {
+        highlights.push({
+          tone: "push",
+          text: `Finished ${describeNaturalDelta(diff)} over your ${session.plannedMinutes} min target — aim to finish faster next time.`,
+        });
+      }
+    }
+  }
+
   for (const t of timedItems) {
     if (t.status === "faster") {
       highlights.push({
@@ -515,30 +633,37 @@ export function analyzeSessionCircuits(
     }
   }
   for (const c of circuits) {
-    if (c.status === "slower" && c.durationMs !== null && c.deltaMs !== null) {
-      const refMs =
-        c.priorCount >= 2 && c.avgDurationMs !== null
-          ? c.avgDurationMs
-          : c.lastDurationMs;
-      const refLabel = c.priorCount >= 2 ? "avg" : "last time";
-      highlights.push({
-        tone: "push",
-        text: `${c.blockName} ran longer (${formatCompactDuration(c.durationMs)} vs ${formatCompactDuration(refMs ?? 0)} ${refLabel}) — step it up next time.`,
-      });
-    } else if (
-      c.status === "faster" &&
-      c.durationMs !== null &&
-      c.deltaMs !== null
-    ) {
-      const refMs =
-        c.priorCount >= 2 && c.avgDurationMs !== null
-          ? c.avgDurationMs
-          : c.lastDurationMs;
-      const refLabel = c.priorCount >= 2 ? "avg" : "last time";
-      highlights.push({
-        tone: "strong",
-        text: `Flew through ${c.blockName} (${formatCompactDuration(c.durationMs)} vs ${formatCompactDuration(refMs ?? 0)} ${refLabel}).`,
-      });
+    if (c.durationMs === null || c.deltaMs === null || c.tone === "neutral")
+      continue;
+    const refMs =
+      c.priorCount >= 2 && c.avgDurationMs !== null
+        ? c.avgDurationMs
+        : c.lastDurationMs;
+    const refLabel = c.priorCount >= 2 ? "avg" : "last time";
+    if (timedGoal) {
+      if (c.tone === "push") {
+        highlights.push({
+          tone: "push",
+          text: `${c.blockName} finished slower (${formatCompactDuration(c.durationMs)} vs ${formatCompactDuration(refMs ?? 0)} ${refLabel}) — aim to finish faster next time.`,
+        });
+      } else {
+        highlights.push({
+          tone: "strong",
+          text: `${c.blockName} finished faster (${formatCompactDuration(c.durationMs)} vs ${formatCompactDuration(refMs ?? 0)} ${refLabel})!`,
+        });
+      }
+    } else {
+      if (c.tone === "strong") {
+        highlights.push({
+          tone: "strong",
+          text: `Stayed longer on ${c.blockName} (${formatCompactDuration(c.durationMs)} vs ${formatCompactDuration(refMs ?? 0)} ${refLabel}) — great extra work!`,
+        });
+      } else {
+        highlights.push({
+          tone: "push",
+          text: `${c.blockName} was shorter (${formatCompactDuration(c.durationMs)} vs ${formatCompactDuration(refMs ?? 0)} ${refLabel}) — try staying with it longer next time.`,
+        });
+      }
     }
   }
 
@@ -616,7 +741,7 @@ export function activeItemTimerBenchmark(
   });
   if (prior.length === 0) return null;
   const last = prior[0];
-  return `Last ${formatCompactDuration(last.durationMs)}`;
+  return `Beat ${formatCompactDuration(last.durationMs)}`;
 }
 
 /** Compares all recorded per-exercise timers in a finished session against prior runs. */
@@ -730,6 +855,7 @@ export function workoutCoachingAlerts(
     tone: "push" | "strong";
     text: string;
   }[] = [];
+  const timedGoal = Boolean(workout.timed);
 
   for (const block of workout.blocks) {
     const prior = getCircuitHistory(history, workout.id, block);
@@ -749,20 +875,38 @@ export function workoutCoachingAlerts(
       earlierAvg,
       earlierAvgRounds,
     );
-    if (trend.status === "slower") {
-      alerts.push({
-        blockId: block.id,
-        blockName: block.name,
-        tone: "push",
-        text: `${block.name} took ${formatCompactDuration(last.durationMs)} last time (${formatSignedDelta(trend.deltaMs)} vs ${formatCompactDuration(earlierAvg)}) — step it up today.`,
-      });
-    } else if (trend.status === "faster") {
-      alerts.push({
-        blockId: block.id,
-        blockName: block.name,
-        tone: "strong",
-        text: `${block.name} was ${formatCompactDuration(Math.abs(trend.deltaMs))} faster last time (${formatCompactDuration(last.durationMs)}) — keep that pace.`,
-      });
+    if (timedGoal) {
+      if (trend.status === "slower") {
+        alerts.push({
+          blockId: block.id,
+          blockName: block.name,
+          tone: "push",
+          text: `${block.name} took ${formatCompactDuration(last.durationMs)} last time (${formatSignedDelta(trend.deltaMs)} slower than ${formatCompactDuration(earlierAvg)}) — aim to finish faster today.`,
+        });
+      } else if (trend.status === "faster") {
+        alerts.push({
+          blockId: block.id,
+          blockName: block.name,
+          tone: "strong",
+          text: `${block.name} was ${formatCompactDuration(Math.abs(trend.deltaMs))} faster last time (${formatCompactDuration(last.durationMs)}) — keep that speed.`,
+        });
+      }
+    } else {
+      if (trend.status === "faster") {
+        alerts.push({
+          blockId: block.id,
+          blockName: block.name,
+          tone: "push",
+          text: `${block.name} was shorter last time (${formatCompactDuration(last.durationMs)} vs ${formatCompactDuration(earlierAvg)}) — stay with it longer today.`,
+        });
+      } else if (trend.status === "slower") {
+        alerts.push({
+          blockId: block.id,
+          blockName: block.name,
+          tone: "strong",
+          text: `You put in ${formatCompactDuration(Math.abs(trend.deltaMs))} extra on ${block.name} last time (${formatCompactDuration(last.durationMs)}) — great momentum.`,
+        });
+      }
     }
   }
   return alerts;

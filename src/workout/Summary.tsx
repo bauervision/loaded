@@ -303,12 +303,12 @@ function PlannedSummary({
                     return (
                       <li
                         key={`${c.blockId}:${c.blockIndex}`}
-                        className={`summary-circuit-item summary-glass status-${c.status}`}
+                        className={`summary-circuit-item summary-glass tone-${c.tone}`}
                       >
                         <div className="summary-circuit-head">
                           <strong>{c.blockName}</strong>
                           {c.badge && (
-                            <span className={`pace-badge status-${c.status}`}>
+                            <span className={`pace-badge tone-${c.tone}`}>
                               {c.badge}
                             </span>
                           )}

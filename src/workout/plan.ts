@@ -214,6 +214,11 @@ export type PlannedWorkout = {
   name: string;
   /** Planned overall duration target, minutes. */
   plannedMinutes: number | null;
+  /**
+   * Optional speed challenge: when true, finishing faster (or beating
+   * `plannedMinutes`) is better. Otherwise, longer / more work is better.
+   */
+  timed?: boolean;
   blocks: PlanBlock[];
   createdAt: number;
   updatedAt: number;

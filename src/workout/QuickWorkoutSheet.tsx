@@ -65,12 +65,14 @@ export default function QuickWorkoutSheet({
     () => new Set(),
   );
   const [trackTimers, setTrackTimers] = useState(false);
+  const [timedWorkout, setTimedWorkout] = useState(false);
 
   // Generate a fresh workout each time the sheet opens.
   useEffect(() => {
     if (!open) return;
     setLockedIds(new Set());
     setTrackTimers(false);
+    setTimedWorkout(false);
     setWorkout(
       generateQuickWorkout({
         category,
@@ -234,6 +236,29 @@ export default function QuickWorkoutSheet({
         type="button"
         className="timer-toggle-row quick-timer-toggle"
         role="switch"
+        aria-checked={timedWorkout}
+        onClick={() => setTimedWorkout((t) => !t)}
+      >
+        <span>
+          <strong>Timed workout</strong>
+          <small>
+            {timedWorkout
+              ? "Speed goal — aim to finish faster than last time"
+              : "Standard pace — staying longer is better"}
+          </small>
+        </span>
+        <span
+          className={`switch ${timedWorkout ? "on" : ""}`}
+          aria-hidden="true"
+        >
+          <span />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="timer-toggle-row quick-timer-toggle"
+        role="switch"
         aria-checked={trackTimers}
         onClick={() => setTrackTimers((t) => !t)}
       >
@@ -358,18 +383,19 @@ export default function QuickWorkoutSheet({
           disabled={!workout}
           onClick={() => {
             if (!workout) return;
-            const ready: PlannedWorkout = trackTimers
-              ? {
-                  ...workout,
-                  blocks: workout.blocks.map(
+            const ready: PlannedWorkout = {
+              ...workout,
+              ...(timedWorkout ? { timed: true } : {}),
+              blocks: trackTimers
+                ? workout.blocks.map(
                     (b) =>
                       ({
                         ...b,
                         items: b.items.map((x) => ({ ...x, trackTime: true })),
                       }) as typeof b,
-                  ),
-                }
-              : workout;
+                  )
+                : workout.blocks,
+            };
             onStart(ready);
           }}
         >

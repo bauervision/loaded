@@ -1,11 +1,36 @@
 /* Workout companion: reuses the calculator palette (dark, lime accent). */
 .workout {
-  padding-top: 14px;
+  width: min(100%, 1040px);
+  margin: 0 auto;
+  padding-top: 12px;
   /* Long names wrap inside their box instead of widening it. */
   overflow-wrap: anywhere;
   --panel: #1b221e;
   --line: #364139;
   --muted: #a9b4ad;
+}
+.workout > section:not(.workout-home):not(.chrono-stage) {
+  width: min(100%, 720px);
+  margin: 0 auto;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.home-primary,
+.home-secondary {
+  min-width: 0;
+}
+@media (min-width: 720px), (orientation: landscape) and (min-width: 600px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    gap: 20px 24px;
+    align-items: start;
+  }
+  .home-workouts-eyebrow {
+    margin-top: 4px !important;
+  }
 }
 .workout h2,
 .workout h3 {

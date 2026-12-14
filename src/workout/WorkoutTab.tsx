@@ -23,7 +23,7 @@ import {
 import QuickWorkoutSheet from "./QuickWorkoutSheet";
 import type { StartPlannedResult } from "./repository";
 import Summary from "./Summary";
-import { draftFromTemplate, newDraft, type TemplateDraft } from "./templates";
+import { draftFromTemplate, type TemplateDraft } from "./templates";
 import { TemplateList, TemplateReview } from "./TemplateViews";
 import { formatElapsed } from "./timer";
 import { useWorkoutView } from "./useWorkout";
@@ -291,101 +291,105 @@ export default function WorkoutTab() {
   } else
     content = (
       <section className="workout-home" aria-label="Today's workout">
-        {currentActive && (
-          <div className="resume">
-            <p className="eyebrow">
-              {activePlanned?.status === "ended"
-                ? "SAVE PENDING"
-                : "ACTIVE WORKOUT"}
-            </p>
-            <strong>{currentActive.name}</strong>
-            <small>
-              {activePlanned ? (
-                <LiveResumeElapsed session={activePlanned} />
-              ) : runningLegacy ? (
-                `${progress(runningLegacy).done} of ${progress(runningLegacy).total} done`
-              ) : null}
-            </small>
-            <button
-              className="primary wide-button"
-              onClick={() => setView({ name: "active" })}
-            >
-              Resume workout
-            </button>
+        <div className="home-grid">
+          <div className="home-primary">
+            {currentActive && (
+              <div className="resume">
+                <p className="eyebrow">
+                  {activePlanned?.status === "ended"
+                    ? "SAVE PENDING"
+                    : "ACTIVE WORKOUT"}
+                </p>
+                <strong>{currentActive.name}</strong>
+                <small>
+                  {activePlanned ? (
+                    <LiveResumeElapsed session={activePlanned} />
+                  ) : runningLegacy ? (
+                    `${progress(runningLegacy).done} of ${progress(runningLegacy).total} done`
+                  ) : null}
+                </small>
+                <button
+                  className="primary wide-button"
+                  onClick={() => setView({ name: "active" })}
+                >
+                  Resume workout
+                </button>
+              </div>
+            )}
+            <TodayCard
+              onStart={startRef}
+              onView={(ref) => viewRef(ref, { name: "home" })}
+              onPlanDay={(day) => setView({ name: "plan", focusDay: day })}
+              onOpenPlan={() => setView({ name: "plan" })}
+            />
           </div>
-        )}
-        <TodayCard
-          onStart={startRef}
-          onView={(ref) => viewRef(ref, { name: "home" })}
-          onPlanDay={(day) => setView({ name: "plan", focusDay: day })}
-          onOpenPlan={() => setView({ name: "plan" })}
-        />
-        <p className="eyebrow section-gap">WORKOUTS</p>
-        <button
-          type="button"
-          className="quick-launch-card"
-          onClick={() => setQuickOpen(true)}
-        >
-          <span className="quick-launch-icon" aria-hidden="true">
-            ⚡
-          </span>
-          <span className="quick-launch-text">
-            <strong>Quick workout</strong>
-            <small>Generate a Strength, Cardio, or Mobility circuit</small>
-          </span>
-          <span className="row-chevron" aria-hidden="true">
-            ›
-          </span>
-        </button>
-        <div className="home-actions">
-          <button
-            className={currentActive ? "secondary big" : "primary big"}
-            onClick={() =>
-              openBuilder(newDraft("superset", data.exercises), {
-                name: "home",
-              })
-            }
-          >
-            <span aria-hidden="true">＋</span>
-            Design new
-          </button>
-          <button
-            className="secondary big"
-            onClick={() => setView({ name: "templates" })}
-          >
-            <span aria-hidden="true">↺</span>
-            Open previous
-            <small>{templates.length} saved</small>
-          </button>
+          <div className="home-secondary">
+            <p className="eyebrow section-gap home-workouts-eyebrow">
+              WORKOUTS
+            </p>
+            <button
+              type="button"
+              className="quick-launch-card"
+              onClick={() => setQuickOpen(true)}
+            >
+              <span className="quick-launch-icon" aria-hidden="true">
+                ⚡
+              </span>
+              <span className="quick-launch-text">
+                <strong>Quick workout</strong>
+                <small>Generate a Strength, Cardio, or Mobility circuit</small>
+              </span>
+              <span className="row-chevron" aria-hidden="true">
+                ›
+              </span>
+            </button>
+            <div className="home-actions">
+              <button
+                className={currentActive ? "secondary big" : "primary big"}
+                onClick={() => createPlanned(undefined, { name: "home" })}
+              >
+                <span aria-hidden="true">＋</span>
+                Design new
+              </button>
+              <button
+                className="secondary big"
+                onClick={() => setView({ name: "templates" })}
+              >
+                <span aria-hidden="true">↺</span>
+                Open previous
+                <small>{templates.length + data.planned.length} saved</small>
+              </button>
+            </div>
+            <button className="link-button" onClick={() => setLibrary(true)}>
+              Exercise library · {data.exercises.length}
+            </button>
+            {history.length > 0 && (
+              <>
+                <p className="eyebrow section-gap">RECENT</p>
+                <ul className="row-list">
+                  {[...history]
+                    .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
+                    .slice(0, 5)
+                    .map((s) => (
+                      <li key={s.id}>
+                        <button
+                          className="row-main"
+                          onClick={() => setView({ name: "summary", id: s.id })}
+                        >
+                          <strong>{s.name}</strong>
+                          <small>
+                            {isPlannedSessionRecord(s)
+                              ? `${formatDate(s.startedAt)} · ${formatElapsed(plannedElapsedMs(s, s.finishedAt ?? s.startedAt))}`
+                              : `${formatDate(s.startedAt)} · ${s.occurrences.filter((o) => o.status === "completed").length} sets${s.status === "ended" ? " · ended early" : ""}`}
+                          </small>
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </div>
         </div>
-        <button className="link-button" onClick={() => setLibrary(true)}>
-          Exercise library · {data.exercises.length}
-        </button>
-        {history.length > 0 && (
-          <>
-            <p className="eyebrow section-gap">RECENT</p>
-            <ul className="row-list">
-              {[...history]
-                .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
-                .slice(0, 5)
-                .map((s) => (
-                  <li key={s.id}>
-                    <button
-                      className="row-main"
-                      onClick={() => setView({ name: "summary", id: s.id })}
-                    >
-                      <strong>{s.name}</strong>
-                      <small>
-                        {isPlannedSessionRecord(s)
-                          ? `${formatDate(s.startedAt)} · ${formatElapsed(plannedElapsedMs(s, s.finishedAt ?? s.startedAt))}`
-                          : `${formatDate(s.startedAt)} · ${s.occurrences.filter((o) => o.status === "completed").length} sets${s.status === "ended" ? " · ended early" : ""}`}
-                      </small>
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          </>
-        )}
         <p className="footnote">
           Saved on this device only. Clearing browser data erases workouts. · v
           {pkg.version}

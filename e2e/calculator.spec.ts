@@ -3,6 +3,7 @@ import { openCalculator } from "./helpers";
 for (const [width, height] of [
   [390, 844],
   [375, 667],
+  [844, 390],
   [1366, 768],
   [1440, 900],
 ]) {

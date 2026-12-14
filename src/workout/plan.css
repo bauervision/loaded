@@ -81,6 +81,38 @@
   font-size: 12px;
   margin-top: 1px;
 }
+@media (orientation: landscape) and (max-height: 540px) {
+  .day-chips {
+    margin: 4px 0 6px;
+  }
+  .day-body {
+    padding: 8px 12px 10px;
+  }
+  .day-title {
+    font-size: 18px;
+  }
+  .today-blocks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+    margin-top: 6px;
+  }
+  .today-blocks strong {
+    font-size: 13px;
+  }
+  .today-blocks small {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .day-body .wide-button {
+    margin-top: 6px;
+    min-height: 44px;
+  }
+  .day-body .action-row {
+    margin-top: 6px;
+  }
+}
 
 /* Weekly plan ---------------------------------------------------------- */
 .week-list li {
@@ -814,17 +846,17 @@
 }
 .chrono-stage.has-circuit .chrono-dial-wrap {
   width: 100%;
-  max-width: 440px;
-  height: min(23svh, 184px);
+  max-width: 480px;
+  height: min(26svh, 212px);
   aspect-ratio: auto;
 }
 .chrono-stage.has-circuit .chrono-svg {
-  width: min(23svh, 184px);
-  height: min(23svh, 184px);
+  width: min(26svh, 212px);
+  height: min(26svh, 212px);
 }
 .chrono-stage.has-circuit .chrono-pulse {
-  width: min(23svh, 184px);
-  height: min(23svh, 184px);
+  width: min(26svh, 212px);
+  height: min(26svh, 212px);
   inset: auto;
 }
 .chrono-stage.plan-open .chrono-dial-wrap {
@@ -947,10 +979,10 @@
   opacity: 0.65;
 }
 .chrono-digits {
-  font-size: clamp(92px, 24vmin, 212px);
+  font-size: clamp(110px, 28.5vmin, 256px);
   font-weight: 850;
-  line-height: 0.96;
-  letter-spacing: -3.5px;
+  line-height: 0.94;
+  letter-spacing: -4px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   margin: 4px 0;
@@ -962,26 +994,26 @@
     drop-shadow(0 0 28px rgba(199, 248, 108, 0.34));
 }
 .chrono-digits.long {
-  font-size: clamp(64px, 16.5vmin, 148px);
-  letter-spacing: -2.2px;
+  font-size: clamp(76px, 19.5vmin, 178px);
+  letter-spacing: -2.4px;
 }
 .chrono-stage.has-circuit .chrono-digits {
-  font-size: clamp(78px, 22vw, 128px);
-  letter-spacing: -2.5px;
+  font-size: clamp(96px, 26.5vw, 156px);
+  letter-spacing: -3px;
   margin: 2px 0;
 }
 .chrono-stage.has-circuit .chrono-digits.long {
-  font-size: clamp(54px, 15.5vw, 94px);
-  letter-spacing: -1.8px;
+  font-size: clamp(66px, 18.5vw, 114px);
+  letter-spacing: -2px;
 }
 .chrono-stage.plan-open .chrono-digits {
-  font-size: clamp(58px, 16vw, 88px);
-  letter-spacing: -2px;
+  font-size: clamp(68px, 19vw, 106px);
+  letter-spacing: -2.2px;
   margin: 2px 0;
 }
 .chrono-stage.plan-open .chrono-digits.long {
-  font-size: clamp(42px, 11.5vw, 64px);
-  letter-spacing: -1.4px;
+  font-size: clamp(48px, 13.5vw, 76px);
+  letter-spacing: -1.6px;
 }
 .chrono-digits.stopped {
   background: linear-gradient(180deg, #fff0eb 15%, #ffab98 100%);
@@ -1003,9 +1035,77 @@
   display: none;
 }
 
+/* Auto-clearing floating coaching toast */
+.chrono-toast {
+  position: absolute;
+  top: max(68px, calc(env(safe-area-inset-top) + 60px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  width: min(calc(100vw - 28px), 460px);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px 9px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(214, 232, 219, 0.32);
+  background: rgba(12, 20, 16, 0.92);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  color: #f2f7f3;
+  text-align: left;
+  animation: chrono-toast-in 0.24s ease-out;
+}
+.chrono-toast.tone-push {
+  border-color: rgba(255, 164, 76, 0.65);
+  background: rgba(44, 24, 12, 0.94);
+  color: #ffe0bd;
+}
+.chrono-toast.tone-strong {
+  border-color: rgba(199, 248, 108, 0.62);
+  background: rgba(22, 34, 16, 0.94);
+  color: #ebffb8;
+}
+.chrono-toast-body {
+  min-width: 0;
+  flex: 1;
+}
+.chrono-toast-body strong,
+.chrono-toast-body small {
+  display: block;
+}
+.chrono-toast-body strong {
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.3;
+}
+.chrono-toast-body small {
+  font-size: 11px;
+  color: #c2d1c6;
+  margin-top: 2px;
+}
+.chrono-toast-close {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+@keyframes chrono-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 /* Current Circuit Focus Card on the Active Stage */
 .chrono-circuit-card {
-  width: min(100%, 480px);
+  width: min(100%, 520px);
   max-height: 100%;
   min-height: 0;
   display: flex;
@@ -1017,45 +1117,45 @@
   background: rgba(12, 18, 15, 0.76);
   backdrop-filter: blur(16px);
 }
-.chrono-circuit-head h3 {
-  margin: 2px 0 0;
-  font-size: clamp(17px, 2.5vw, 22px);
-  font-weight: 800;
-  color: #f5f9f4;
-}
-.chrono-circuit-metrics {
+.chrono-circuit-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 8px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(214, 232, 219, 0.14);
   flex-shrink: 0;
 }
-.circuit-clock-box,
-.circuit-rounds-box {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.circuit-clock-box {
+.chrono-circuit-title {
   min-width: 0;
+  flex: 1;
 }
-.circuit-clock-value {
-  font-size: clamp(26px, 5.2vw, 38px);
+.chrono-circuit-eyebrow-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.circuit-clock-chip {
+  font-size: 13px;
   font-weight: 850;
-  line-height: 1.05;
-  letter-spacing: -1px;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.3px;
   color: var(--aura-highlight);
-  text-shadow: 0 0 18px rgba(199, 248, 108, 0.28);
+  background: rgba(199, 248, 108, 0.14);
+  border: 1px solid rgba(199, 248, 108, 0.34);
+  border-radius: 999px;
+  padding: 1px 8px;
 }
-.circuit-rounds-box {
-  align-items: flex-end;
-  margin-left: auto;
+.chrono-circuit-head h3 {
+  margin: 2px 0 0;
+  font-size: clamp(16px, 2.4vw, 21px);
+  font-weight: 800;
+  color: #f5f9f4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.circuit-rounds-inline {
+  flex-shrink: 0;
 }
 .circuit-stepper {
   display: inline-flex;
@@ -1070,7 +1170,7 @@
   border: 0;
   background: none;
   color: var(--aura-primary);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1;
 }
@@ -1081,47 +1181,24 @@
   color: #556259;
 }
 .circuit-stepper .circuit-rounds-count {
-  min-width: 30px;
+  min-width: 34px;
+  padding: 0 2px;
   text-align: center;
-  font-size: 18px;
-  font-weight: 850;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
   font-variant-numeric: tabular-nums;
   color: #f5f9f4;
 }
-.chrono-cue {
-  margin-top: 8px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(214, 232, 219, 0.18);
-  background: rgba(255, 255, 255, 0.05);
-  font-size: 12px;
-  line-height: 1.35;
-  flex-shrink: 0;
+.circuit-stepper .circuit-rounds-count strong {
+  font-size: 16px;
+  font-weight: 850;
 }
-.chrono-cue p {
-  margin: 0;
-  font-weight: 700;
-  color: #eef4ef;
-}
-.chrono-cue small {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  color: #c2d1c6;
-}
-.chrono-cue.tone-push {
-  border-color: rgba(255, 164, 76, 0.55);
-  background: rgba(255, 132, 46, 0.16);
-}
-.chrono-cue.tone-push p {
-  color: #ffd8ad;
-}
-.chrono-cue.tone-strong {
-  border-color: rgba(199, 248, 108, 0.48);
-  background: rgba(199, 248, 108, 0.12);
-}
-.chrono-cue.tone-strong p {
-  color: #e6ffad;
+.circuit-stepper .circuit-rounds-count small {
+  font-size: 10px;
+  font-weight: 750;
+  color: #a9bbb0;
 }
 .chrono-circuit-items {
   list-style: none;
@@ -1393,8 +1470,83 @@
   margin-top: 0;
 }
 
+/* Mobile landscape layout: giant timer left, circuit card / reference right */
+@media (orientation: landscape) and (max-height: 540px) {
+  .chrono-main {
+    padding: max(6px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  .chrono-title {
+    font-size: 16px;
+  }
+  .chrono-stage.has-circuit .chrono-center {
+    flex-direction: row;
+    gap: 18px;
+    padding: 4px 0;
+  }
+  .chrono-stage.has-circuit .chrono-dial-wrap {
+    width: min(42vw, 56svh, 280px);
+    height: min(56svh, 240px);
+    max-width: none;
+  }
+  .chrono-stage.has-circuit .chrono-svg,
+  .chrono-stage.has-circuit .chrono-pulse {
+    width: min(56svh, 230px);
+    height: min(56svh, 230px);
+  }
+  .chrono-stage.has-circuit .chrono-digits {
+    font-size: clamp(84px, 27svh, 148px);
+    letter-spacing: -3px;
+  }
+  .chrono-stage.has-circuit .chrono-digits.long {
+    font-size: clamp(60px, 19svh, 108px);
+  }
+  .chrono-stage.has-circuit .chrono-eyebrow-row {
+    display: none;
+  }
+  .chrono-stage.has-circuit .chrono-circuit-card {
+    flex: 1;
+    width: auto;
+    max-width: 54%;
+    max-height: 100%;
+    padding: 8px 12px;
+  }
+  .chrono-stage.plan-open .chrono-shell {
+    flex-direction: row;
+  }
+  .chrono-stage.plan-open .chrono-main {
+    flex: 1;
+  }
+  .chrono-stage.plan-open .chrono-dial-wrap {
+    height: min(48svh, 190px);
+  }
+  .chrono-stage.plan-open .chrono-svg,
+  .chrono-stage.plan-open .chrono-pulse {
+    width: min(48svh, 190px);
+    height: min(48svh, 190px);
+  }
+  .chrono-stage.plan-open .chrono-digits {
+    font-size: clamp(68px, 22svh, 118px);
+  }
+  .chrono-stage.plan-open .chrono-ref-panel {
+    flex: 0 0 46%;
+    margin: 8px 10px 8px 0;
+  }
+  .chrono-dock-row {
+    gap: 8px;
+  }
+  .hud-secondary,
+  .chrono-end-button {
+    min-height: 44px;
+  }
+  .chrono-toast {
+    top: max(50px, calc(env(safe-area-inset-top) + 46px));
+  }
+}
+
 /* Wide desktop layout: full-bleed timer left, focus card / reference right */
-@media (min-width: 900px) {
+@media (min-width: 900px) and (min-height: 541px) {
   .chrono-main {
     padding: 20px 28px 24px;
   }
@@ -1404,7 +1556,7 @@
     padding: 12px 24px;
   }
   .chrono-stage.has-circuit .chrono-dial-wrap {
-    width: min(46vw, 60svh, 500px);
+    width: min(48vw, 62svh, 520px);
     max-width: none;
     height: auto;
     aspect-ratio: 1;
@@ -1421,13 +1573,13 @@
     height: auto;
   }
   .chrono-stage.has-circuit .chrono-digits {
-    font-size: clamp(112px, 21.5vmin, 198px);
-    letter-spacing: -4.5px;
+    font-size: clamp(134px, 26vmin, 240px);
+    letter-spacing: -5.5px;
     margin: 6px 0 4px;
   }
   .chrono-stage.has-circuit .chrono-digits.long {
-    font-size: clamp(78px, 14vmin, 138px);
-    letter-spacing: -2.5px;
+    font-size: clamp(94px, 17vmin, 168px);
+    letter-spacing: -3px;
   }
   .chrono-stage.has-circuit .chrono-sub {
     display: block;
@@ -1437,7 +1589,7 @@
   }
   .chrono-stage.has-circuit .chrono-circuit-card {
     width: min(440px, 38vw);
-    max-height: min(68svh, 580px);
+    max-height: min(70svh, 600px);
     padding: 16px 18px;
   }
   .chrono-stage.plan-open .chrono-shell {
@@ -1454,13 +1606,13 @@
     aspect-ratio: 1;
   }
   .chrono-stage.plan-open .chrono-digits {
-    font-size: clamp(104px, 19vmin, 184px);
-    letter-spacing: -4px;
+    font-size: clamp(124px, 22.5vmin, 220px);
+    letter-spacing: -4.5px;
     margin: 6px 0 4px;
   }
   .chrono-stage.plan-open .chrono-digits.long {
-    font-size: clamp(74px, 13vmin, 128px);
-    letter-spacing: -2.4px;
+    font-size: clamp(88px, 15.5vmin, 154px);
+    letter-spacing: -2.8px;
   }
   .chrono-stage.plan-open .chrono-sub {
     display: block;
@@ -1722,10 +1874,12 @@
   border-left: 3px solid var(--accent);
   background: var(--panel);
 }
-.summary-circuit-item.status-slower {
+.summary-circuit-item.status-slower,
+.summary-circuit-item.tone-push {
   border-left-color: #ff9c42 !important;
 }
-.summary-circuit-item.status-faster {
+.summary-circuit-item.status-faster,
+.summary-circuit-item.tone-strong {
   border-left-color: var(--aura-primary, var(--accent)) !important;
 }
 .summary-circuit-head {
@@ -1754,11 +1908,13 @@
   color: #dce7de;
   font-variant-numeric: tabular-nums;
 }
-.pace-badge.status-slower {
+.pace-badge.status-slower,
+.pace-badge.tone-push {
   background: rgba(255, 146, 56, 0.22);
   color: #ffd5a6;
 }
-.pace-badge.status-faster {
+.pace-badge.status-faster,
+.pace-badge.tone-strong {
   background: rgba(199, 248, 108, 0.22);
   color: #dcff8e;
 }

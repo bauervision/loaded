@@ -1,19 +1,43 @@
 import { test, expect, type Page } from "@playwright/test";
+import { seedLibrary } from "../src/workout/library";
+import { newDraft, saveDraft, setBlockCount } from "../src/workout/templates";
 import { openCalculator } from "./helpers";
+
+const TEMPLATES_KEY = "loaded.workout.templates.v1";
 
 const progress = (page: Page) =>
   page.getByRole("progressbar", { name: "Workout progress" });
 
-/** Designs and saves a workout through the UI; lands on its review. */
+/** Seeds a legacy superset/sets template and navigates to its review. */
 async function designWorkout(
   page: Page,
   name: string,
   type: "Supersets" | "Sets" = "Supersets",
+  supersets = 1,
 ) {
-  await page.getByRole("button", { name: "Design new" }).click();
-  await page.getByLabel("Workout name").fill(name);
-  await page.getByRole("button", { name: type, exact: true }).click();
-  await page.getByRole("button", { name: "Save workout" }).click();
+  const lib = seedLibrary(1);
+  let draft = {
+    ...newDraft(type === "Sets" ? "sets" : "superset", lib),
+    name,
+  };
+  if (supersets > 1) draft = setBlockCount(draft, supersets, lib);
+  const { template } = saveDraft([], draft, lib, Date.now(), "new");
+  await page.evaluate(
+    ([key, tpl]) => {
+      const raw = localStorage.getItem(key);
+      const parsed = raw
+        ? JSON.parse(raw)
+        : { schema: 1, revision: 0, savedAt: 0, data: [] };
+      parsed.revision += 1;
+      parsed.savedAt = Date.now();
+      parsed.data = [...parsed.data, tpl];
+      localStorage.setItem(key, JSON.stringify(parsed));
+    },
+    [TEMPLATES_KEY, template] as const,
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Open previous" }).click();
+  await page.getByRole("button", { name: `Open ${name}` }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 
@@ -75,12 +99,13 @@ test("library CRUD and exercise selection in the builder", async ({ page }) => {
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Design new" }).click();
-  await page.getByRole("button", { name: /^Exercise 1:/ }).click();
+  await page.getByRole("button", { name: "＋ Circuit" }).click();
+  await page.getByRole("button", { name: "＋ Add exercise" }).click();
   const picker = page.getByRole("dialog", { name: "Choose exercise" });
   await picker.getByLabel("Search exercises").fill("sled");
   await picker.getByRole("button", { name: /^Heavy Sled Push/ }).click();
   await expect(
-    page.getByRole("button", { name: "Exercise 1: Heavy Sled Push" }),
+    page.getByRole("button", { name: /^Heavy Sled Push:/ }),
   ).toBeVisible();
   // Deleted exercises never seed back after reload.
   await page.reload();
@@ -92,7 +117,8 @@ test("builder limits, block navigation, template edit/duplicate/delete", async (
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Design new" }).click();
+  await designWorkout(page, "Starter");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const more = page.getByRole("button", { name: "Increase supersets" });
   for (let i = 0; i < 3; i++) await more.click();
   await expect(more).toBeDisabled();
@@ -112,10 +138,11 @@ test("builder limits, block navigation, template edit/duplicate/delete", async (
   await expect(
     page.getByRole("group", { name: "Exercises" }).locator("output"),
   ).toHaveText("10");
-  await page.getByRole("button", { name: "Save workout" }).click();
+  await page.getByLabel("Workout name").fill("");
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Name your workout")).toBeVisible();
   await page.getByLabel("Workout name").fill("Leg Day");
-  await page.getByRole("button", { name: "Save workout" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { name: "Leg Day" })).toBeVisible();
 
   await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -140,10 +167,7 @@ test("superset execution: set completed, complete round, skip, summary", async (
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Design new" }).click();
-  await page.getByLabel("Workout name").fill("Chest");
-  await page.getByRole("button", { name: "Increase supersets" }).click();
-  await page.getByRole("button", { name: "Save workout" }).click();
+  await designWorkout(page, "Chest", "Supersets", 2);
   await page.getByRole("button", { name: "Start workout" }).click();
 
   // Default superset 1: Bench Press + Incline Bench Press, 3 rounds.
@@ -333,7 +357,12 @@ test("corrupt storage is backed up and reported without breaking the app", async
     Object.keys(localStorage).filter((k) => k.includes(".corrupt.")),
   );
   expect(backups).toHaveLength(1);
-  await designWorkout(page, "Fresh Start");
+  await page.getByRole("button", { name: "Design new" }).click();
+  await page.getByLabel("Workout name").fill("Fresh Start");
+  await page.getByRole("button", { name: "Save workout" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Fresh Start" }),
+  ).toBeVisible();
   await openCalculator(page);
   await expect(page.getByRole("status")).toHaveText("0lb");
 });
@@ -350,10 +379,14 @@ test("storage write failures are visible and work stays on screen", async ({
       return original.call(this, key, value);
     };
   });
-  await designWorkout(page, "Unsaved");
-  await expect(page.getByRole("alert")).toContainText("storage is full");
+  await page.getByRole("button", { name: "Design new" }).click();
+  await page.getByLabel("Workout name").fill("Unsaved");
+  await page.getByRole("button", { name: "Save workout" }).click();
+  await expect(page.locator(".notices [role='alert']")).toContainText(
+    "storage is full",
+  );
   await page.getByRole("button", { name: "Dismiss message" }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator(".notices [role='alert']")).toHaveCount(0);
 });
 
 for (const [width, height] of [

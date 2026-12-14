@@ -625,8 +625,11 @@ export function PlannedWorkoutView({
       <h2 className="view-title">{workout.name}</h2>
       <p className="muted">
         {[
+          workout.timed && "Timed challenge",
           workout.plannedMinutes !== null &&
-            `Planned ${workout.plannedMinutes} min (target)`,
+            (workout.timed
+              ? `Target ${workout.plannedMinutes} min`
+              : `Planned ${workout.plannedMinutes} min (target)`),
           describePlannedWorkout(workout),
           `Updated ${formatDate(workout.updatedAt)}`,
         ]

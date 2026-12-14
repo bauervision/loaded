@@ -149,6 +149,7 @@ export const isPlannedWorkout = (v: unknown): v is PlannedWorkout =>
   isStr(v.name) &&
   v.name.trim().length > 0 &&
   isNullable(v.plannedMinutes, minutes) &&
+  (v.timed === undefined || typeof v.timed === "boolean") &&
   isList(v.blocks, PLAN_LIMITS.blocks) &&
   v.blocks.every(isBlock) &&
   isTime(v.createdAt) &&
@@ -180,6 +181,7 @@ export const isPlannedSession = (v: unknown): v is PlannedSession =>
   isStr(v.name) &&
   v.name.trim().length > 0 &&
   isNullable(v.plannedMinutes, minutes) &&
+  (v.timed === undefined || typeof v.timed === "boolean") &&
   isList(v.blocks, PLAN_LIMITS.blocks) &&
   v.blocks.every(isBlock) &&
   isTime(v.startedAt) &&

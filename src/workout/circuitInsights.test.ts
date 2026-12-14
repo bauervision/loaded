@@ -64,11 +64,15 @@ function recordSession(
 }
 
 describe("circuitInsights pace monitoring and coaching", () => {
-  it("flags slower Kick pads run in summary and tells user to step it up next time", () => {
-    const workout = makeWorkout("pw_muay", "Pad Work", [
-      { id: "blk_kicks", name: "Kick pads" },
-      { id: "blk_core", name: "Core finisher" },
-    ]);
+  it("treats timed workouts as speed goals (faster is better) and coaches clearly", () => {
+    const workout: PlannedWorkout = {
+      ...makeWorkout("pw_muay", "Pad Work", [
+        { id: "blk_kicks", name: "Kick pads" },
+        { id: "blk_core", name: "Core finisher" },
+      ]),
+      timed: true,
+      plannedMinutes: 20,
+    };
 
     // Week 1: Kick pads took 15 min (5 rounds), Core 5 min.
     const week1 = recordSession(workout, "pses_1", 100_000, [
@@ -78,7 +82,6 @@ describe("circuitInsights pace monitoring and coaching", () => {
     const analysis1 = analyzeSessionCircuits(week1, [week1]);
     expect(analysis1.hasTrackedData).toBe(true);
     expect(analysis1.circuits[0].status).toBe("first");
-    expect(analysis1.highlights).toEqual([]);
 
     // Week 2: Kick pads took 18 min (5 rounds) — +3:00 slower!
     const week2 = recordSession(workout, "pses_2", 10_000_000, [
@@ -87,13 +90,19 @@ describe("circuitInsights pace monitoring and coaching", () => {
     ]);
     const analysis2 = analyzeSessionCircuits(week2, [week1, week2]);
     expect(analysis2.circuits[0].status).toBe("slower");
-    expect(analysis2.circuits[0].badge).toBe("+3:00 vs last");
-    expect(analysis2.circuits[0].message).toMatch(/3:00 longer.*step it up/i);
-    expect(analysis2.highlights).toHaveLength(1);
-    expect(analysis2.highlights[0].tone).toBe("push");
-    expect(analysis2.highlights[0].text).toMatch(/Kick pads.*18:00.*15:00/i);
+    expect(analysis2.circuits[0].tone).toBe("push");
+    expect(analysis2.circuits[0].badge).toBe("+3:00 slower");
+    expect(analysis2.circuits[0].message).toMatch(/aim to finish faster/i);
+    expect(
+      analysis2.highlights.some((h) => /over your 20 min target/i.test(h.text)),
+    ).toBe(true);
+    expect(
+      analysis2.highlights.some((h) =>
+        /Kick pads finished slower.*18:00.*15:00/i.test(h.text),
+      ),
+    ).toBe(true);
 
-    // Week 3: Starting Kick pads immediately communicates last week slipped.
+    // Week 3: Starting Kick pads immediately communicates to finish faster today.
     const week3Start = startPlannedSession(workout, 20_000_000, "pses_3");
     const cueAtStart = activeCircuitCue(
       week3Start,
@@ -102,15 +111,17 @@ describe("circuitInsights pace monitoring and coaching", () => {
       20_000_000,
     );
     expect(cueAtStart?.tone).toBe("push");
-    expect(cueAtStart?.text).toMatch(/18:00.*\+3:00.*15:00.*step it up/i);
+    expect(cueAtStart?.text).toMatch(
+      /18:00.*\+3:00 slower than 15:00.*finish faster today/i,
+    );
 
     // Pre-workout review also surfaces the coaching note.
     const alerts = workoutCoachingAlerts(workout, [week1, week2]);
     expect(alerts).toHaveLength(1);
     expect(alerts[0].tone).toBe("push");
-    expect(alerts[0].text).toMatch(/Kick pads.*18:00/i);
+    expect(alerts[0].text).toMatch(/Kick pads.*finish faster/i);
 
-    // Live overrun: if Week 3 drifts to 20 min (well past 16:30 avg), live cue urges push.
+    // Live overrun on timed workout urges finishing faster.
     const cueLiveOverrun = activeCircuitCue(
       week3Start,
       0,
@@ -119,11 +130,11 @@ describe("circuitInsights pace monitoring and coaching", () => {
     );
     expect(cueLiveOverrun?.tone).toBe("push");
     expect(cueLiveOverrun?.text).toMatch(
-      /Running \+3:30 over your 16:30 usual/i,
+      /Running \+3:30 past your 16:30 usual.*finish faster/i,
     );
   });
 
-  it("monitors Chest vs Legs differences against usual rolling averages", () => {
+  it("treats standard non-timed workouts as longer-is-better with clear guidance", () => {
     const workout = makeWorkout("pw_str", "Upper & Lower", [
       { id: "blk_chest", name: "Chest" },
       { id: "blk_legs", name: "Legs" },
@@ -137,7 +148,7 @@ describe("circuitInsights pace monitoring and coaching", () => {
       { durationMs: 12 * MIN },
       { durationMs: 12 * MIN },
     ]);
-    // Run 3: went longer on Chest (16 min) and flew through Legs (8 min).
+    // Run 3: stayed longer on Chest (16 min = strong) and cut Legs short (8 min = push).
     const run3 = recordSession(workout, "pses_3", 3_000_000, [
       { durationMs: 16 * MIN },
       { durationMs: 8 * MIN },
@@ -146,17 +157,37 @@ describe("circuitInsights pace monitoring and coaching", () => {
     const analysis = analyzeSessionCircuits(run3, [run1, run2, run3]);
     expect(analysis.circuits[0]).toMatchObject({
       blockName: "Chest",
-      status: "slower",
-      badge: "+4:00 vs avg",
+      tone: "strong",
+      badge: "+4:00 longer",
     });
     expect(analysis.circuits[1]).toMatchObject({
       blockName: "Legs",
-      status: "faster",
-      badge: "-4:00 vs avg",
+      tone: "push",
+      badge: "-4:00 shorter",
     });
-    expect(analysis.highlights.map((h) => h.tone)).toEqual(["push", "strong"]);
-    expect(analysis.highlights[0].text).toMatch(/Chest.*16:00.*12:00 avg/i);
-    expect(analysis.highlights[1].text).toMatch(/Flew through Legs.*8:00/i);
+    expect(analysis.highlights.map((h) => h.tone)).toEqual(["strong", "push"]);
+    expect(analysis.highlights[0].text).toMatch(
+      /Stayed longer on Chest.*16:00.*12:00 avg/i,
+    );
+    expect(analysis.highlights[1].text).toMatch(
+      /Legs was shorter.*staying with it longer/i,
+    );
+
+    // Next start on Legs explicitly tells user to stay with it longer!
+    const run4 = startPlannedSession(workout, 4_000_000, "pses_4");
+    const legsCue = activeCircuitCue(run4, 1, [run1, run2, run3], 4_000_000);
+    expect(legsCue?.tone).toBe("push");
+    expect(legsCue?.text).toMatch(/shorter.*stay with it longer today/i);
+
+    // Passing usual duration on a standard workout celebrates extra work!
+    const chestPassed = activeCircuitCue(
+      run4,
+      0,
+      [run1, run2, run3],
+      4_000_000 + 18 * MIN,
+    );
+    expect(chestPassed?.tone).toBe("strong");
+    expect(chestPassed?.text).toMatch(/Passed your.*more work/i);
 
     // Viewing Run 2 later only compares against Run 1 (not future Run 3).
     const pastAnalysis = analyzeSessionCircuits(run2, [run1, run2, run3]);
@@ -253,7 +284,7 @@ describe("circuitInsights pace monitoring and coaching", () => {
     const w2Start = startPlannedSession(workout, 2_000_000, "pses_2");
     expect(
       activeItemTimerBenchmark(w2Start, w2Start.itemTimers![0], [w1]),
-    ).toBe("Last 15:00");
+    ).toBe("Beat 15:00");
     const w2 = runTimed("pses_2", 2_000_000, 13 * MIN);
     const t2 = analyzeSessionItemTimers(w2, [w1, w2]);
     expect(t2[0].status).toBe("faster");

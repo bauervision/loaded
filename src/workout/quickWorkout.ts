@@ -497,6 +497,7 @@ export function workoutFromPlannedSession(
     id: session.plannedWorkoutId,
     name: (customName ?? session.name).trim(),
     plannedMinutes: session.plannedMinutes,
+    ...(session.timed ? { timed: true } : {}),
     blocks: structuredClone(session.blocks),
     createdAt: now,
     updatedAt: now,

@@ -6,6 +6,7 @@ import {
   startSession,
 } from "../src/workout/engine";
 import { seedLibrary } from "../src/workout/library";
+import { newDraft, saveDraft, setBlockCount } from "../src/workout/templates";
 import type { Exercise, WorkoutTemplate } from "../src/workout/types";
 import { openCalculator } from "./helpers";
 
@@ -32,11 +33,26 @@ const stored = (page: Page, key: string) =>
   page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).data, key);
 
 async function designWorkout(page: Page, name: string, supersets = 1) {
-  await page.getByRole("button", { name: "Design new" }).click();
-  await page.getByLabel("Workout name").fill(name);
-  for (let i = 1; i < supersets; i++)
-    await page.getByRole("button", { name: "Increase supersets" }).click();
-  await page.getByRole("button", { name: "Save workout" }).click();
+  const lib = seedLibrary(1);
+  let draft = { ...newDraft("superset", lib), name };
+  if (supersets > 1) draft = setBlockCount(draft, supersets, lib);
+  const { template } = saveDraft([], draft, lib, Date.now(), "new");
+  await page.evaluate(
+    ([key, tpl]) => {
+      const raw = localStorage.getItem(key);
+      const parsed = raw
+        ? JSON.parse(raw)
+        : { schema: 1, revision: 0, savedAt: 0, data: [] };
+      parsed.revision += 1;
+      parsed.savedAt = Date.now();
+      parsed.data = [...parsed.data, tpl];
+      localStorage.setItem(key, JSON.stringify(parsed));
+    },
+    [KEYS.templates, template] as const,
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Open previous" }).click();
+  await page.getByRole("button", { name: `Open ${name}` }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 

@@ -33,6 +33,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const TARGET_RADIUS = 148;
 const TARGET_CIRCUMFERENCE = 2 * Math.PI * TARGET_RADIUS;
 const TICKS = Array.from({ length: 60 }, (_, i) => i);
+const TOAST_DURATION_MS = 6000;
 
 /** Brief target text for the active focus card; omitted when unset. */
 function itemCue(item: PlanBlock["items"][number]): string | null {
@@ -130,6 +131,20 @@ export default function ActivePlannedWorkout({
   const coachingCue = currentBlock
     ? activeCircuitCue(session, blockIndex, history, tickNow)
     : null;
+  const cueKey = coachingCue ? `${session.id}:${coachingCue.key}` : null;
+  const [hiddenCueKey, setHiddenCueKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!cueKey) return;
+    const id = window.setTimeout(
+      () => setHiddenCueKey(cueKey),
+      TOAST_DURATION_MS,
+    );
+    return () => window.clearTimeout(id);
+  }, [cueKey]);
+
+  const visibleToast =
+    coachingCue && cueKey && hiddenCueKey !== cueKey ? coachingCue : null;
 
   const sweepFraction =
     totalSeconds === 0 ? 0 : secondsInMinute === 0 ? 1 : secondsInMinute / 60;
@@ -181,6 +196,22 @@ export default function ActivePlannedWorkout({
       </div>
 
       <div className="chrono-shell">
+        {visibleToast && (
+          <button
+            type="button"
+            className={`chrono-toast tone-${visibleToast.tone}`}
+            aria-label="Circuit pace insight"
+            onClick={() => setHiddenCueKey(cueKey)}
+          >
+            <span className="chrono-toast-body">
+              <strong>{visibleToast.text}</strong>
+              {visibleToast.detail && <small>{visibleToast.detail}</small>}
+            </span>
+            <span className="chrono-toast-close" aria-hidden="true">
+              ✕
+            </span>
+          </button>
+        )}
         <div className="chrono-main">
           {/* Top HUD */}
           <header className="chrono-topbar">
@@ -404,42 +435,33 @@ export default function ActivePlannedWorkout({
                 aria-live="polite"
               >
                 <div className="chrono-circuit-head">
-                  <div>
-                    <span className="eyebrow">
-                      {hasMultiCircuits
-                        ? `CIRCUIT ${blockIndex + 1} OF ${blockCount}`
-                        : "CURRENT CIRCUIT"}
-                    </span>
+                  <div className="chrono-circuit-title">
+                    <div className="chrono-circuit-eyebrow-row">
+                      <span className="eyebrow">
+                        {hasMultiCircuits
+                          ? `CIRCUIT ${blockIndex + 1} OF ${blockCount}`
+                          : "CURRENT CIRCUIT"}
+                      </span>
+                      {circuitElapsedText !== null && (
+                        <span
+                          className="circuit-clock-chip"
+                          data-testid="circuit-timer"
+                          aria-label={`Circuit timer ${circuitElapsedText}`}
+                        >
+                          {circuitElapsedText}
+                        </span>
+                      )}
+                    </div>
                     <h3>{currentBlock.name}</h3>
                   </div>
-                </div>
-
-                <div className="chrono-circuit-metrics">
-                  {circuitElapsedText !== null && (
-                    <div
-                      className="circuit-clock-box"
-                      aria-label={`Circuit timer ${circuitElapsedText}`}
-                    >
-                      <span className="eyebrow">CIRCUIT TIMER</span>
-                      <span
-                        className="circuit-clock-value"
-                        data-testid="circuit-timer"
-                      >
-                        {circuitElapsedText}
-                      </span>
-                    </div>
-                  )}
 
                   {running && (
                     <div
-                      className="circuit-rounds-box"
+                      className="circuit-rounds-inline"
                       role="group"
                       aria-label={`Rounds for ${currentBlock.name}`}
                     >
-                      <span className="eyebrow">
-                        {plannedRounds ? `ROUNDS / ${plannedRounds}` : "ROUNDS"}
-                      </span>
-                      <div className="circuit-stepper">
+                      <div className="circuit-stepper compact">
                         <button
                           type="button"
                           aria-label={`Decrease rounds for ${currentBlock.name}`}
@@ -454,7 +476,11 @@ export default function ActivePlannedWorkout({
                           className="circuit-rounds-count"
                           aria-label={`Rounds completed: ${currentRounds}`}
                         >
-                          {currentRounds}
+                          <small aria-hidden="true">RD</small>
+                          <strong>{currentRounds}</strong>
+                          {plannedRounds && (
+                            <small aria-hidden="true">/{plannedRounds}</small>
+                          )}
                         </span>
                         <button
                           type="button"
@@ -469,16 +495,6 @@ export default function ActivePlannedWorkout({
                     </div>
                   )}
                 </div>
-
-                {coachingCue && (
-                  <div
-                    className={`chrono-cue tone-${coachingCue.tone}`}
-                    aria-label="Circuit pace insight"
-                  >
-                    <p>{coachingCue.text}</p>
-                    {coachingCue.detail && <small>{coachingCue.detail}</small>}
-                  </div>
-                )}
 
                 {currentBlock.items.length > 0 ? (
                   <ol className="chrono-circuit-items">

@@ -1,13 +1,16 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mondayExample } from "../src/workout/fixtures";
+import { seedLibrary } from "../src/workout/library";
 import {
   cloneBlock,
   newPlannedWorkout,
   type PlannedWorkout,
 } from "../src/workout/plan";
+import { newDraft, saveDraft } from "../src/workout/templates";
 
 const KEYS = {
   planned: "loaded.workout.plannedWorkouts.v1",
+  templates: "loaded.workout.templates.v1",
   schedule: "loaded.workout.schedule.v1",
   active: "loaded.workout.activeSession.v1",
   history: "loaded.workout.history.v1",
@@ -271,8 +274,16 @@ test("existing active planned or legacy workout prevents starting a second sessi
     name: "Tuesday Mobility",
     blocks: [],
   };
+  const legacy = saveDraft(
+    [],
+    { ...newDraft("superset", seedLibrary(1)), name: "Legacy Push" },
+    seedLibrary(1),
+    1,
+    "new",
+  ).template;
   await seed(page, {
     [KEYS.planned]: envelope([first, second]),
+    [KEYS.templates]: envelope([legacy]),
     [KEYS.schedule]: envelope({
       days: {
         mon: { status: "active", workoutId: first.id },
@@ -302,10 +313,8 @@ test("existing active planned or legacy workout prevents starting a second sessi
   await page.getByRole("button", { name: "Back to home" }).click();
 
   // Start a legacy template, navigate home, try starting Today's planned workout.
-  await page.getByRole("button", { name: "Design new" }).click();
-  await page.getByLabel("Workout name").fill("Legacy Push");
-  await page.getByRole("button", { name: "Save workout" }).click();
-  await page.getByRole("button", { name: "Start workout" }).click();
+  await page.getByRole("button", { name: "Open previous" }).click();
+  await page.getByRole("button", { name: "Start Legacy Push" }).click();
   await page.getByRole("button", { name: "‹ Workout home" }).click();
   await page.getByRole("button", { name: "Start workout" }).click();
 
@@ -551,7 +560,7 @@ test("fullscreen stage acquires Screen Wake Lock and switches animated gradient 
   expect(wakeStats.released).toBeGreaterThanOrEqual(1);
 });
 
-test("multi-circuit timers, round incrementor, auto theme cycling, giant timer, and pace coaching", async ({
+test("multi-circuit timers, header rounds, auto theme cycling, giant timer, and auto-clearing toast", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -579,12 +588,16 @@ test("multi-circuit timers, round incrementor, auto theme cycling, giant timer, 
   const stage = page.getByRole("region", { name: "Active workout" });
   const circuitCard = stage.getByLabel("Current circuit");
 
-  // Main timer is ~2x bigger for reading from a distance.
+  // Active clock is bumped +20% larger for easy distance reading.
   const timerFontSize = await stage
     .getByRole("timer")
     .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  expect(timerFontSize).toBeGreaterThanOrEqual(140);
+  expect(timerFontSize).toBeGreaterThanOrEqual(170);
 
+  // Rounds stepper lives directly inside the Circuit header (no separate bulky row).
+  await expect(
+    circuitCard.locator(".chrono-circuit-head .circuit-stepper"),
+  ).toBeVisible();
   await expect(stage).toHaveAttribute("data-aura", "volt");
   await expect(stage.getByTestId("circuit-timer")).toHaveText("00:00");
   await expect(circuitCard.getByLabel("Rounds completed: 0")).toBeVisible();
@@ -626,13 +639,18 @@ test("multi-circuit timers, round incrementor, auto theme cycling, giant timer, 
   await expect(breakdown1).toContainText("2 rounds");
   await summary1.getByRole("button", { name: "Back to home" }).click();
 
-  // --- Run 2: slower on Kick pads (18:00), faster on Legs (08:00) ---
+  // --- Run 2: standard workout -> longer on Kick pads (18:00 = strong), shorter on Legs (08:00 = push) ---
   await page.clock.fastForward("05:00");
   await page.getByRole("button", { name: "Start workout" }).click();
-  await expect(circuitCard.getByLabel("Circuit pace insight")).toContainText(
-    "Last time: 15:00 · 3 rounds",
+  const toast = stage.getByRole("button", { name: "Circuit pace insight" });
+  await expect(toast).toContainText(
+    "Last time: 15:00 · 3 rounds — aim to match or stay with it longer",
   );
-  await page.clock.fastForward("18:00");
+  // Toast auto-clears after 6 seconds so it never stays pinned on screen!
+  await page.clock.fastForward("00:07");
+  await expect(toast).toHaveCount(0);
+
+  await page.clock.fastForward("17:53");
   await circuitCard
     .getByRole("button", { name: "Add round for Kick pads" })
     .click();
@@ -642,9 +660,6 @@ test("multi-circuit timers, round incrementor, auto theme cycling, giant timer, 
   await circuitCard
     .getByRole("button", { name: "Add round for Kick pads" })
     .click();
-  await expect(circuitCard.getByLabel("Circuit pace insight")).toContainText(
-    "Running +3:00 over your 15:00 last time",
-  );
 
   await circuitCard.getByRole("button", { name: /Next circuit/ }).click();
   await expect(stage).toHaveAttribute("data-aura", "pulse");
@@ -655,20 +670,21 @@ test("multi-circuit timers, round incrementor, auto theme cycling, giant timer, 
   await stage.getByRole("button", { name: "End workout" }).click();
   const summary2 = page.getByRole("region", { name: "Workout summary" });
   const insights2 = summary2.getByLabel("Pace insights");
-  await expect(insights2).toContainText("Kick pads ran longer (18:00 vs 15:00");
-  await expect(insights2).toContainText("step it up next time");
-  await expect(insights2).toContainText("Flew through Legs (8:00 vs 12:00");
+  await expect(insights2).toContainText(
+    "Stayed longer on Kick pads (18:00 vs 15:00",
+  );
+  await expect(insights2).toContainText(
+    "Legs was shorter (8:00 vs 12:00 last time) — try staying with it longer",
+  );
   await summary2.getByRole("button", { name: "Back to home" }).click();
 
-  // --- Run 3: app communicates right when starting that Kick pads slipped last time ---
+  // --- Run 3: toast clearly says HOW to improve (stay longer on Legs!) ---
   await page.clock.fastForward("05:00");
   await page.getByRole("button", { name: "Start workout" }).click();
-  await expect(circuitCard.getByLabel("Circuit pace insight")).toContainText(
-    "Last time took 18:00 (+3:00 vs 15:00 prior) — step it up today!",
-  );
+  await expect(toast).toContainText("match it or stay even longer!");
   await circuitCard.getByRole("button", { name: /Next circuit/ }).click();
-  await expect(circuitCard.getByLabel("Circuit pace insight")).toContainText(
-    "Last time: 8:00 (-4:00 faster than 12:00) — keep that pace!",
+  await expect(toast).toContainText(
+    "Last time was 8:00 (4:00 shorter than 12:00) — stay with it longer today!",
   );
 });
 
@@ -753,7 +769,7 @@ test("optional exercise timer tracks Kicks on pads 120 reps and compares perform
   // --- Week 2: faster by 2 minutes (13:00 vs 15:00) ---
   await page.clock.fastForward("05:00");
   await page.getByRole("button", { name: "Start workout" }).click();
-  await expect(stage.getByLabel("Current circuit")).toContainText("Last 15:00");
+  await expect(stage.getByLabel("Current circuit")).toContainText("Beat 15:00");
   await stage
     .getByRole("button", { name: "Start timer for Kicks on pads" })
     .click();
@@ -787,9 +803,40 @@ test("optional exercise timer tracks Kicks on pads 120 reps and compares perform
   );
 });
 
+test("Design new opens Circuit/Exercises/Cardio/Mobility editor with Timed workout option", async ({
+  page,
+}) => {
+  await page.clock.pauseAt(MONDAY);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Design new" }).click();
+  const editor = page.getByRole("region", { name: "Workout editor" });
+  await expect(editor).toBeVisible();
+  for (const label of [
+    "＋ Circuit",
+    "＋ Exercises",
+    "＋ Cardio",
+    "＋ Mobility",
+  ]) {
+    await expect(editor.getByRole("button", { name: label })).toBeVisible();
+  }
+
+  await editor.getByLabel("Workout name").fill("Timed Conditioning");
+  await editor.getByRole("switch", { name: /Timed workout/ }).click();
+  await editor.getByLabel("Workout target minutes").fill("20");
+  await editor.getByRole("button", { name: "＋ Cardio" }).click();
+  await editor.getByRole("button", { name: "Save workout" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Timed Conditioning" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Timed challenge · Target 20 min/)).toBeVisible();
+});
+
 for (const [width, height] of [
   [375, 667],
   [390, 844],
+  [844, 390],
   [1366, 768],
   [1440, 900],
 ]) {

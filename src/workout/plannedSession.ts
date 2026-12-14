@@ -63,6 +63,8 @@ export type PlannedSession = {
   plannedWorkoutId: string;
   name: string;
   plannedMinutes: number | null;
+  /** Snapshot of workout.timed: true = speed challenge (faster is better). */
+  timed?: boolean;
   blocks: PlanBlock[];
   status: PlannedSessionStatus;
   startedAt: number;
@@ -166,6 +168,7 @@ export function startPlannedSession(
     plannedWorkoutId: workout.id,
     name: workout.name,
     plannedMinutes: workout.plannedMinutes,
+    ...(workout.timed ? { timed: true } : {}),
     blocks,
     status: "active",
     startedAt: now,

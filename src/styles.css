@@ -38,15 +38,23 @@ button:disabled {
   cursor: default;
 }
 .app {
-  width: min(100%, 480px);
-  margin: 0 auto;
-  padding: 14px 22px 18px;
+  width: 100%;
+  min-height: 100svh;
+  margin: 0;
+  padding: max(12px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
   --accent: #c7f86c;
   --accent-dark: #26351e;
+  --shell-bg: #101413;
 }
 .calculator {
   --accent: #c7f86c;
   --accent-dark: #26351e;
+  width: min(100%, 960px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 [hidden] {
   display: none !important;
@@ -56,6 +64,8 @@ header {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+  width: min(100%, 1040px);
+  margin: 0 auto;
 }
 .tabs {
   display: flex;
@@ -430,34 +440,105 @@ footer button {
 .removing .segment span {
   color: #ffab98;
 }
-@media (min-width: 600px) {
-  body {
-    min-height: 100svh;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    place-items: start center;
+/* Genuine full-bleed mobile-first shell for portrait, landscape, tablet & desktop. */
+.app {
+  height: 100dvh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app > header {
+  flex-shrink: 0;
+}
+.update-banner,
+.update-status-pill,
+.pull-indicator {
+  flex-shrink: 0;
+  width: min(100%, 1040px);
+  margin-left: auto;
+  margin-right: auto;
+}
+.app > main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app > main > [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -8px;
+  padding: 0 8px 6px;
+}
+.app > main > [role="tabpanel"]:has(.workout-pinned) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Mobile landscape & wide screens: 2-column responsive layouts */
+@media (min-width: 720px), (orientation: landscape) and (min-width: 600px) {
+  .calculator {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px 28px;
+    align-items: start;
+    padding-top: 8px;
   }
-  .app {
-    border: 1px solid #303a33;
-    border-radius: 24px;
-    margin: 16px auto;
-    padding: 18px 28px 22px;
-    background: #141a16;
+  .calculator .plates-section {
+    margin-top: 0;
   }
 }
-@media (max-height: 800px) {
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .app {
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .barbell-display {
+    height: 36px;
+    margin-bottom: 4px;
+  }
+  .barbell-svg {
+    height: 34px;
+  }
+  .total-section {
+    padding: 0;
+  }
+  .total {
+    font-size: 56px;
+  }
+  .bar-control {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+  .segment {
+    margin-top: 6px;
+  }
+  .plate-grid {
+    gap: 8px;
+  }
+  .plate {
+    height: 70px;
+    padding: 8px 10px;
+  }
+  footer {
+    margin-top: 8px;
+  }
+  .footnote {
+    margin-top: 4px;
+  }
+}
+
+@media (max-height: 800px) and (min-height: 541px) {
   .barbell-display {
     height: 36px;
     margin-bottom: 4px;
   }
   .barbell-svg {
     height: 36px;
-  }
-  .app {
-    padding-top: 8px;
-    padding-bottom: 10px;
-    margin-top: 0;
-    margin-bottom: 0;
   }
   .total-section {
     padding: 0;
@@ -487,8 +568,8 @@ footer button {
 }
 @media (max-width: 340px) {
   .app {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding-left: 12px;
+    padding-right: 12px;
   }
   header .eyebrow {
     font-size: 8px;
@@ -505,64 +586,6 @@ footer button {
   * {
     transition: none !important;
     animation: none !important;
-  }
-}
-/*
- * App shell fits the viewport: the header and tabs stay put and each tab
- * panel scrolls inside its own container. Very short screens and enlarged
- * text keep normal document scrolling.
- */
-.app {
-  --shell-bg: #101413;
-}
-@media (min-height: 560px) {
-  .app {
-    height: 100svh;
-    display: flex;
-    flex-direction: column;
-  }
-  .app > header {
-    flex-shrink: 0;
-  }
-  .update-banner,
-  .update-status-pill,
-  .pull-indicator {
-    flex-shrink: 0;
-  }
-  .app > main {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .app > main > [role="tabpanel"] {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    /* Room for focus outlines inside the scroll container. */
-    margin: 0 -8px;
-    padding: 0 8px 4px;
-  }
-  .app > main > [role="tabpanel"]:has(.workout-pinned) {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-}
-@media (min-width: 600px) {
-  .app {
-    --shell-bg: #141a16;
-  }
-}
-@media (min-width: 600px) and (min-height: 560px) {
-  .app {
-    height: calc(100svh - 32px);
-  }
-}
-@media (min-width: 600px) and (min-height: 560px) and (max-height: 800px) {
-  .app {
-    height: 100svh;
   }
 }
 
