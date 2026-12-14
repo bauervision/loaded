@@ -148,9 +148,9 @@ test("start from Today and from review with collapsible reference, no pause or s
     summary.getByRole("heading", { name: "Strength Training" }),
   ).toBeVisible();
   await expect(summary.getByText("Workout ended.")).toBeVisible();
-  await expect(
-    summary.getByText("You worked out for 45 seconds."),
-  ).toBeVisible();
+  await expect(summary.getByLabel("Duration 00:45")).toBeVisible();
+  await expect(summary.getByText(/You worked out for/i)).toHaveCount(0);
+  await expect(summary.getByText("PLANNED OUTLINE")).toHaveCount(0);
   // Must not claim exercises/sets were achieved.
   await expect(summary.getByText("Completed")).toHaveCount(0);
   await summary.getByRole("button", { name: "Back to home" }).click();
@@ -237,14 +237,12 @@ test("elapsed time survives tab switches, navigation, reload, H:MM:SS, and Recen
   ).toBeVisible();
   await expect(page.getByRole("timer")).toHaveText("1:03:12");
 
-  // End workout -> summary displays exact duration.
+  // End workout -> fullscreen summary displays exact duration clock without redundant sentence.
   await page.getByRole("button", { name: "End workout" }).click();
   const summary = page.getByRole("region", { name: "Workout summary" });
   await expect(summary.getByText("Workout ended.")).toBeVisible();
-  await expect(
-    summary.getByText("You worked out for 1 hour, 3 minutes, 12 seconds."),
-  ).toBeVisible();
   await expect(summary.getByLabel("Duration 1:03:12")).toBeVisible();
+  await expect(summary.getByText(/You worked out for/i)).toHaveCount(0);
 
   // Return home, reload -> no active workout resurrected; Recent opens saved summary.
   await summary.getByRole("button", { name: "Back to home" }).click();
@@ -258,7 +256,7 @@ test("elapsed time survives tab switches, navigation, reload, H:MM:SS, and Recen
   await expect(
     page
       .getByRole("region", { name: "Workout summary" })
-      .getByText("You worked out for 1 hour, 3 minutes, 12 seconds."),
+      .getByLabel("Duration 1:03:12"),
   ).toBeVisible();
   expect(await stored(page, KEYS.active)).toBeNull();
 });
@@ -435,9 +433,7 @@ test("start failure does not appear started; failed End keeps stop time on Retry
 
   const summary = page.getByRole("region", { name: "Workout summary" });
   await expect(summary.getByText("Workout ended.")).toBeVisible();
-  await expect(
-    summary.getByText("You worked out for 2 minutes, 15 seconds."),
-  ).toBeVisible();
+  await expect(summary.getByLabel("Duration 02:15")).toBeVisible();
   expect(await stored(page, KEYS.active)).toBeNull();
   expect(await stored(page, KEYS.history)).toHaveLength(1);
 });
@@ -673,6 +669,121 @@ test("multi-circuit timers, round incrementor, auto theme cycling, giant timer, 
   await circuitCard.getByRole("button", { name: /Next circuit/ }).click();
   await expect(circuitCard.getByLabel("Circuit pace insight")).toContainText(
     "Last time: 8:00 (-4:00 faster than 12:00) — keep that pace!",
+  );
+});
+
+test("optional exercise timer tracks Kicks on pads 120 reps and compares performance in fullscreen celebration review", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const base = mondayExample();
+  const cardio = base.blocks[2];
+  if (cardio.kind !== "cardio") throw new Error("expected cardio block");
+  const workout: PlannedWorkout = {
+    ...base,
+    id: "pw_kicks_timed",
+    name: "Pad Conditioning",
+    blocks: [
+      {
+        ...cardio,
+        id: "blk_pads",
+        name: "Pad work",
+        items: [
+          {
+            ...cardio.items[0],
+            id: "item_kicks_120",
+            name: "Kicks on pads",
+            target: { kind: "reps", reps: 120 },
+          },
+        ],
+      },
+    ],
+  };
+  await seed(page, {
+    [KEYS.planned]: envelope([workout]),
+    [KEYS.schedule]: envelope({
+      days: { mon: { status: "active", workoutId: workout.id } },
+    }),
+  });
+  await page.clock.pauseAt(MONDAY);
+  await page.goto("/");
+
+  // Enable "Add timer" on Kicks on pads inside the workout editor.
+  await page.getByRole("button", { name: "View workout" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: /^Kicks on pads:/ }).click();
+  const toggle = page.getByRole("switch", {
+    name: "Add timer for Kicks on pads",
+  });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Save changes" }).click();
+
+  // --- Week 1: complete 120 kicks in 15:00 ---
+  await page.getByRole("button", { name: "Start workout" }).click();
+  const stage = page.getByRole("region", { name: "Active workout" });
+  await stage
+    .getByRole("button", { name: "Start timer for Kicks on pads" })
+    .click();
+  await page.clock.fastForward("15:00");
+  await stage
+    .getByRole("button", { name: "Stop timer for Kicks on pads" })
+    .click();
+  await expect(stage.getByLabel("Kicks on pads timer 15:00")).toBeVisible();
+  await stage.getByRole("button", { name: "End workout" }).click();
+
+  // Review is fullscreen with celebration particles, clock, timed breakdown, and no Planned outline.
+  const summary1 = page.getByRole("region", { name: "Workout summary" });
+  const sumBox = (await summary1.boundingBox())!;
+  expect(sumBox.width).toBe(1366);
+  expect(sumBox.height).toBe(768);
+  await expect(summary1.locator(".summary-particle")).toHaveCount(18);
+  await expect(summary1.getByLabel("Duration 15:00")).toBeVisible();
+  await expect(summary1.getByText(/You worked out for/i)).toHaveCount(0);
+  await expect(summary1.getByText("PLANNED OUTLINE")).toHaveCount(0);
+  await expect(summary1.getByLabel("Timed exercises")).toContainText(
+    "Kicks on pads · 120 reps",
+  );
+  await expect(summary1.getByLabel("Timed exercises")).toContainText(
+    "Baseline set",
+  );
+  await summary1.getByRole("button", { name: "Back to home" }).click();
+
+  // --- Week 2: faster by 2 minutes (13:00 vs 15:00) ---
+  await page.clock.fastForward("05:00");
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await expect(stage.getByLabel("Current circuit")).toContainText("Last 15:00");
+  await stage
+    .getByRole("button", { name: "Start timer for Kicks on pads" })
+    .click();
+  await page.clock.fastForward("13:00");
+  await stage
+    .getByRole("button", { name: "Stop timer for Kicks on pads" })
+    .click();
+  await stage.getByRole("button", { name: "End workout" }).click();
+
+  const summary2 = page.getByRole("region", { name: "Workout summary" });
+  await expect(summary2.getByLabel("Timed exercises")).toContainText(
+    "You improved your time by 2 minutes!",
+  );
+  await summary2.getByRole("button", { name: "Back to home" }).click();
+
+  // --- Week 3: almost a full minute behind last week (13:52 vs 13:00) ---
+  await page.clock.fastForward("05:00");
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await stage
+    .getByRole("button", { name: "Start timer for Kicks on pads" })
+    .click();
+  await page.clock.fastForward("13:52");
+  await stage
+    .getByRole("button", { name: "Stop timer for Kicks on pads" })
+    .click();
+  await stage.getByRole("button", { name: "End workout" }).click();
+
+  const summary3 = page.getByRole("region", { name: "Workout summary" });
+  await expect(summary3.getByLabel("Timed exercises")).toContainText(
+    "You were almost a full minute behind last time's performance",
   );
 });
 

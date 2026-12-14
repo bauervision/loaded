@@ -393,12 +393,19 @@ export default function WorkoutTab() {
       </section>
     );
 
-  const isPinnedActive = view.name === "active" && Boolean(activePlanned);
+  const summarySession =
+    view.name === "summary"
+      ? (history.find((s) => s.id === view.id) ??
+        (active?.id === view.id ? active : undefined))
+      : undefined;
+  const isPinnedFullscreen =
+    (view.name === "active" && Boolean(activePlanned)) ||
+    Boolean(summarySession && isPlannedSessionRecord(summarySession));
   const showResumeBar =
     Boolean(currentActive) && view.name !== "active" && view.name !== "home";
 
   return (
-    <div className={isPinnedActive ? "workout workout-pinned" : "workout"}>
+    <div className={isPinnedFullscreen ? "workout workout-pinned" : "workout"}>
       {notices.length > 0 && (
         <ul className="notices">
           {notices.map((n) => (

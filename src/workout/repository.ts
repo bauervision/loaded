@@ -22,8 +22,11 @@ import {
   adjustPlannedBlockRounds,
   endPlannedSession,
   isPlannedSessionRecord,
+  resetPlannedItemTimer,
   setPlannedBlockIndex,
+  startPlannedItemTimer,
   startPlannedSession,
+  stopPlannedItemTimer,
   type AnySession,
   type PlannedSession,
 } from "./plannedSession";
@@ -732,6 +735,48 @@ export class WorkoutRepository {
     )
       return;
     const next = adjustPlannedBlockRounds(current, blockIndex, delta);
+    if (next === current) return;
+    this.persist("active", next);
+  };
+
+  /** Start an optional per-exercise timer on an active planned session. */
+  startItemTimer = (itemId: string) => {
+    const current = this.state.active;
+    if (
+      !current ||
+      !isPlannedSessionRecord(current) ||
+      current.status !== "active"
+    )
+      return;
+    const next = startPlannedItemTimer(current, itemId, this.now());
+    if (next === current) return;
+    this.persist("active", next);
+  };
+
+  /** Stop and record a running per-exercise timer on an active planned session. */
+  stopItemTimer = (itemId: string) => {
+    const current = this.state.active;
+    if (
+      !current ||
+      !isPlannedSessionRecord(current) ||
+      current.status !== "active"
+    )
+      return;
+    const next = stopPlannedItemTimer(current, itemId, this.now());
+    if (next === current) return;
+    this.persist("active", next);
+  };
+
+  /** Reset a per-exercise timer back to 00:00 on an active planned session. */
+  resetItemTimer = (itemId: string) => {
+    const current = this.state.active;
+    if (
+      !current ||
+      !isPlannedSessionRecord(current) ||
+      current.status !== "active"
+    )
+      return;
+    const next = resetPlannedItemTimer(current, itemId);
     if (next === current) return;
     this.persist("active", next);
   };

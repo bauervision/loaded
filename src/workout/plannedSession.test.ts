@@ -19,9 +19,13 @@ import {
   formatDurationSentence,
   formatDurationWords,
   isPlannedSessionRecord,
+  itemTimerElapsedMs,
   plannedElapsedMs,
+  resetPlannedItemTimer,
   setPlannedBlockIndex,
+  startPlannedItemTimer,
   startPlannedSession,
+  stopPlannedItemTimer,
   type PlannedSession,
 } from "./plannedSession";
 import { isPlannedSession } from "./planSchema";
@@ -527,5 +531,63 @@ describe("planned workout sessions in WorkoutRepository", () => {
     if (!ended.ok) return;
     expect(blockElapsedMs(ended.session, 0, 999_999)).toBe(6 * 60_000);
     expect(blockElapsedMs(ended.session, 1, 999_999)).toBe(4 * 60_000);
+  });
+
+  it("tracks optional per-exercise timers across start, reload, stop, reset, and session end", () => {
+    const store = memoryStore();
+    const { repo, reopen, tick } = setup(store, 50_000);
+    const base = mondayExample();
+    const cardioBlock = base.blocks[2];
+    if (cardioBlock.kind !== "cardio") throw new Error("expected cardio block");
+    cardioBlock.items[0] = {
+      ...cardioBlock.items[0],
+      target: { kind: "reps", reps: 120 },
+      trackTime: true,
+    };
+    const workout = savePlanned(repo, { ...base, id: "" });
+
+    const started = repo.startPlannedWorkout(workout.id);
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    expect(started.session.itemTimers).toHaveLength(1);
+    const itemId = started.session.itemTimers![0].itemId;
+    expect(started.session.itemTimers![0].goalLabel).toBe("120 reps");
+
+    // Start exercise timer, advance 12m, reload, stop at 15m.
+    repo.startItemTimer(itemId);
+    tick(12 * 60_000);
+    const reloaded = reopen();
+    const active = reloaded.getState().active as PlannedSession;
+    expect(
+      itemTimerElapsedMs(active.itemTimers![0], active, 50_000 + 12 * 60_000),
+    ).toBe(12 * 60_000);
+
+    tick(3 * 60_000);
+    reloaded.stopItemTimer(itemId);
+    const stopped = reloaded.getState().active as PlannedSession;
+    expect(stopped.itemTimers![0].status).toBe("done");
+    expect(
+      itemTimerElapsedMs(stopped.itemTimers![0], stopped, 999_999_999),
+    ).toBe(15 * 60_000);
+
+    // Pure reset returns to idle 00:00, and ending a running timer freezes it cleanly.
+    const reset = resetPlannedItemTimer(stopped, itemId);
+    expect(reset.itemTimers![0]).toMatchObject({
+      status: "idle",
+      accumulatedMs: 0,
+      runningSince: null,
+    });
+    const runningAgain = startPlannedItemTimer(reset, itemId, 1_000_000);
+    const endedRunning = endPlannedSession(runningAgain, 1_000_000 + 45_000);
+    expect(endedRunning.itemTimers![0]).toMatchObject({
+      status: "done",
+      accumulatedMs: 45_000,
+      runningSince: null,
+    });
+    expect(isPlannedSession(endedRunning)).toBe(true);
+    expect(
+      stopPlannedItemTimer(runningAgain, itemId, 1_000_000 + 30_000)
+        .itemTimers![0].accumulatedMs,
+    ).toBe(30_000);
   });
 });

@@ -6,7 +6,16 @@
  * start time so later edits or exercise renames never rewrite active sessions
  * or completed history.
  */
-import type { PlanBlock, PlannedWorkout } from "./plan";
+import {
+  NOT_SET,
+  formatCardioTarget,
+  formatSetSequence,
+  formatStretchTarget,
+  itemName,
+  type PlanBlock,
+  type PlanItem,
+  type PlannedWorkout,
+} from "./plan";
 import type { WorkoutSession } from "./types";
 
 export type PlannedSessionStatus = "active" | "ended";
@@ -28,6 +37,26 @@ export type BlockSessionTrack = {
 
 export const MAX_BLOCK_ROUNDS = 999;
 
+export type ItemTimerStatus = "idle" | "running" | "done";
+
+/**
+ * Optional per-exercise completion timer (e.g. timing "Kicks on pads — 120 reps").
+ * Derived from persisted timestamps so reloads and backgrounding remain exact.
+ */
+export type ItemTimerTrack = {
+  itemId: string;
+  blockId: string;
+  /** Snapshot of exercise/activity display name at session start. */
+  itemName: string;
+  /** Optional exercise library id for cross-workout performance matching. */
+  exerciseId?: string;
+  /** Optional goal label snapshot (e.g. "120 reps"). */
+  goalLabel?: string;
+  accumulatedMs: number;
+  runningSince: number | null;
+  status: ItemTimerStatus;
+};
+
 export type PlannedSession = {
   id: string;
   format: "planned";
@@ -44,6 +73,8 @@ export type PlannedSession = {
   currentBlockIndex?: number;
   /** Per-block elapsed timing and round counts (absent on pre-v0.8.2 sessions). */
   blockStats?: BlockSessionTrack[];
+  /** Optional per-exercise timers for items marked `trackTime: true`. */
+  itemTimers?: ItemTimerTrack[];
 };
 
 export type AnySession = WorkoutSession | PlannedSession;
@@ -83,6 +114,40 @@ function ensureBlockStats(session: PlannedSession): BlockSessionTrack[] {
   return buildInitialBlockStats(session.blocks, activeIdx, session.startedAt);
 }
 
+function goalLabelOf(item: PlanItem): string | undefined {
+  if (item.kind === "strength") {
+    const seq = formatSetSequence(item.working);
+    return seq === NOT_SET || seq === "No sets" ? undefined : seq;
+  }
+  if (item.target.kind === "unset") return undefined;
+  return item.kind === "cardio"
+    ? formatCardioTarget(item.target)
+    : formatStretchTarget(item.target);
+}
+
+function buildInitialItemTimers(blocks: PlanBlock[]): ItemTimerTrack[] {
+  const list: ItemTimerTrack[] = [];
+  for (const block of blocks) {
+    for (const item of block.items) {
+      if (!item.trackTime) continue;
+      const exerciseId =
+        item.kind === "strength" ? item.exercise.id : item.exercise?.id;
+      const goalLabel = goalLabelOf(item);
+      list.push({
+        itemId: item.id,
+        blockId: block.id,
+        itemName: itemName(item),
+        ...(exerciseId ? { exerciseId } : {}),
+        ...(goalLabel ? { goalLabel } : {}),
+        accumulatedMs: 0,
+        runningSince: null,
+        status: "idle",
+      });
+    }
+  }
+  return list;
+}
+
 /**
  * Start a planned workout session by snapshotting its current name and blocks.
  * Outlined workouts with empty blocks or unset targets are allowed.
@@ -94,6 +159,7 @@ export function startPlannedSession(
   options?: { quick?: boolean },
 ): PlannedSession {
   const blocks = structuredClone(workout.blocks);
+  const itemTimers = buildInitialItemTimers(blocks);
   return {
     id,
     format: "planned",
@@ -109,14 +175,15 @@ export function startPlannedSession(
           blockStats: buildInitialBlockStats(blocks, 0, now),
         }
       : {}),
+    ...(itemTimers.length > 0 ? { itemTimers } : {}),
     ...(options?.quick ? { quick: true } : {}),
   };
 }
 
 /**
- * Record the end timestamp once and freeze every per-block timer. Calling
- * again on an already-ended session preserves the original end timestamp and
- * durations.
+ * Record the end timestamp once and freeze every per-block timer and running
+ * per-exercise timer. Calling again on an already-ended session preserves the
+ * original end timestamp and durations.
  */
 export function endPlannedSession(
   session: PlannedSession,
@@ -132,11 +199,25 @@ export function endPlannedSession(
         activeSince: null,
       }))
     : undefined;
+  const itemTimers = session.itemTimers
+    ? session.itemTimers.map((t) =>
+        t.runningSince !== null
+          ? {
+              ...t,
+              accumulatedMs:
+                t.accumulatedMs + Math.max(0, now - t.runningSince),
+              runningSince: null,
+              status: "done" as const,
+            }
+          : t,
+      )
+    : undefined;
   return {
     ...session,
     status: "ended",
     finishedAt: now,
     ...(blockStats ? { blockStats } : {}),
+    ...(itemTimers ? { itemTimers } : {}),
   };
 }
 
@@ -241,6 +322,88 @@ export function blockRounds(
   blockIndex: number,
 ): number {
   return session.blockStats?.[blockIndex]?.rounds ?? 0;
+}
+
+/** Start (or resume) a per-exercise timer on an active planned session. */
+export function startPlannedItemTimer(
+  session: PlannedSession,
+  itemId: string,
+  now: number,
+): PlannedSession {
+  if (session.status !== "active" || !session.itemTimers) return session;
+  const idx = session.itemTimers.findIndex((t) => t.itemId === itemId);
+  if (idx === -1) return session;
+  const existing = session.itemTimers[idx];
+  if (existing.status === "running" && existing.runningSince !== null)
+    return session;
+  const itemTimers = session.itemTimers.map((t, i) =>
+    i === idx ? { ...t, runningSince: now, status: "running" as const } : t,
+  );
+  return { ...session, itemTimers };
+}
+
+/** Stop and complete a running per-exercise timer, freezing its elapsed time. */
+export function stopPlannedItemTimer(
+  session: PlannedSession,
+  itemId: string,
+  now: number,
+): PlannedSession {
+  if (session.status !== "active" || !session.itemTimers) return session;
+  const idx = session.itemTimers.findIndex((t) => t.itemId === itemId);
+  if (idx === -1) return session;
+  const existing = session.itemTimers[idx];
+  if (existing.runningSince === null) return session;
+  const added = Math.max(0, now - existing.runningSince);
+  const itemTimers = session.itemTimers.map((t, i) =>
+    i === idx
+      ? {
+          ...t,
+          accumulatedMs: t.accumulatedMs + added,
+          runningSince: null,
+          status: "done" as const,
+        }
+      : t,
+  );
+  return { ...session, itemTimers };
+}
+
+/** Reset a per-exercise timer back to 00:00 idle (e.g. after an accidental tap). */
+export function resetPlannedItemTimer(
+  session: PlannedSession,
+  itemId: string,
+): PlannedSession {
+  if (session.status !== "active" || !session.itemTimers) return session;
+  const idx = session.itemTimers.findIndex((t) => t.itemId === itemId);
+  if (idx === -1) return session;
+  const existing = session.itemTimers[idx];
+  if (
+    existing.status === "idle" &&
+    existing.accumulatedMs === 0 &&
+    existing.runningSince === null
+  )
+    return session;
+  const itemTimers = session.itemTimers.map((t, i) =>
+    i === idx
+      ? { ...t, accumulatedMs: 0, runningSince: null, status: "idle" as const }
+      : t,
+  );
+  return { ...session, itemTimers };
+}
+
+/** Elapsed milliseconds for one tracked per-exercise timer. */
+export function itemTimerElapsedMs(
+  track: ItemTimerTrack,
+  session: PlannedSession,
+  now: number,
+): number {
+  const end =
+    session.status === "ended" && session.finishedAt !== undefined
+      ? session.finishedAt
+      : now;
+  return (
+    track.accumulatedMs +
+    (track.runningSince !== null ? Math.max(0, end - track.runningSince) : 0)
+  );
 }
 
 /**

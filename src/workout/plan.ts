@@ -135,6 +135,8 @@ export type StrengthItem = {
   /** Exercises block: the sets. Circuit: exactly one entry per round. */
   working: SetTarget[];
   notes: string;
+  /** Optional: track how long it takes to complete this exercise during a workout. */
+  trackTime?: boolean;
 };
 
 export type CardioTarget =
@@ -156,6 +158,8 @@ export type CardioItem = {
   name: string;
   target: CardioTarget;
   notes: string;
+  /** Optional: track how long it takes to complete this goal during a workout. */
+  trackTime?: boolean;
 };
 
 export type StretchTarget =
@@ -171,6 +175,8 @@ export type StretchItem = {
   name: string;
   target: StretchTarget;
   notes: string;
+  /** Optional: track how long it takes to complete this movement during a workout. */
+  trackTime?: boolean;
 };
 
 /** Planned timing only; never enforced as a cutoff. null = not set. */

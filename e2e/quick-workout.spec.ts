@@ -112,9 +112,7 @@ test("generate Mobility: 3 circuits with [3, 2, 2] exercises, step via Next circ
   await stage.getByRole("button", { name: "End workout" }).click();
   const summary = page.getByRole("region", { name: "Workout summary" });
   await expect(summary.getByText("Workout ended.")).toBeVisible();
-  await expect(
-    summary.getByText("You worked out for 8 minutes, 30 seconds."),
-  ).toBeVisible();
+  await expect(summary.getByLabel("Duration 08:30")).toBeVisible();
 
   await summary.getByLabel("Save to your workouts").fill("Evening Mobility");
   await summary.getByRole("button", { name: "Save workout" }).click();

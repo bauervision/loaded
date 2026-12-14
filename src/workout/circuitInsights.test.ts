@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   activeCircuitCue,
+  activeItemTimerBenchmark,
   analyzeSessionCircuits,
+  analyzeSessionItemTimers,
+  describeNaturalDelta,
   formatCompactDuration,
   getCircuitHistory,
   workoutCoachingAlerts,
@@ -16,7 +19,9 @@ import {
   adjustPlannedBlockRounds,
   endPlannedSession,
   setPlannedBlockIndex,
+  startPlannedItemTimer,
   startPlannedSession,
+  stopPlannedItemTimer,
   type PlannedSession,
 } from "./plannedSession";
 
@@ -205,5 +210,61 @@ describe("circuitInsights pace monitoring and coaching", () => {
     expect(formatCompactDuration(3 * MIN)).toBe("3:00");
     expect(formatCompactDuration(15 * MIN + 5_000)).toBe("15:05");
     expect(formatCompactDuration(65 * MIN)).toBe("1:05:00");
+  });
+
+  it("compares timed cardio goals with natural-language messages across weeks", () => {
+    const workout = makeWorkout("pw_kicks", "Kick Conditioning", [
+      { id: "blk_cardio", name: "Cardio" },
+    ]);
+    (workout.blocks[0] as CardioBlock).items = [
+      {
+        id: "item_kicks",
+        kind: "cardio",
+        exercise: {
+          id: "seed_22_kicks",
+          name: "Kicks on pads",
+          equipment: "None",
+        },
+        name: "Kicks on pads",
+        target: { kind: "reps", reps: 120 },
+        notes: "",
+        trackTime: true,
+      },
+    ];
+
+    const runTimed = (id: string, at: number, itemDurMs: number) => {
+      let s = startPlannedSession(workout, at, id);
+      s = startPlannedItemTimer(s, "item_kicks", at);
+      s = stopPlannedItemTimer(s, "item_kicks", at + itemDurMs);
+      return endPlannedSession(s, at + itemDurMs + 10_000);
+    };
+
+    expect(describeNaturalDelta(52_000)).toBe("almost a full minute");
+    expect(describeNaturalDelta(2 * MIN)).toBe("2 minutes");
+
+    // Week 1: baseline 15:00
+    const w1 = runTimed("pses_1", 1_000_000, 15 * MIN);
+    const t1 = analyzeSessionItemTimers(w1, [w1]);
+    expect(t1).toHaveLength(1);
+    expect(t1[0].status).toBe("first");
+    expect(t1[0].badge).toBe("Baseline set");
+
+    // Week 2: 2 minutes faster (13:00 vs 15:00)
+    const w2Start = startPlannedSession(workout, 2_000_000, "pses_2");
+    expect(
+      activeItemTimerBenchmark(w2Start, w2Start.itemTimers![0], [w1]),
+    ).toBe("Last 15:00");
+    const w2 = runTimed("pses_2", 2_000_000, 13 * MIN);
+    const t2 = analyzeSessionItemTimers(w2, [w1, w2]);
+    expect(t2[0].status).toBe("faster");
+    expect(t2[0].message).toMatch(/improved your time by 2 minutes/i);
+
+    // Week 3: 52s slower than Week 2 (13:52 vs 13:00)
+    const w3 = runTimed("pses_3", 3_000_000, 13 * MIN + 52_000);
+    const t3 = analyzeSessionItemTimers(w3, [w1, w2, w3]);
+    expect(t3[0].status).toBe("slower");
+    expect(t3[0].message).toMatch(
+      /almost a full minute behind last time's performance/i,
+    );
   });
 });

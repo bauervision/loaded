@@ -8,7 +8,9 @@ import {
   blockElapsedMs,
   blockRounds,
   isPlannedSessionRecord,
+  itemTimerElapsedMs,
   type AnySession,
+  type ItemTimerTrack,
   type PlannedSession,
 } from "./plannedSession";
 
@@ -51,10 +53,33 @@ export type ActiveCircuitCue = {
   detail: string | null;
 };
 
+export type ItemTimerHistoryEntry = {
+  sessionId: string;
+  recordedAt: number;
+  durationMs: number;
+  goalLabel?: string;
+};
+
+export type ItemTimerComparison = {
+  itemId: string;
+  blockId: string;
+  itemName: string;
+  goalLabel?: string;
+  durationMs: number;
+  status: PaceStatus;
+  priorCount: number;
+  lastDurationMs: number | null;
+  deltaMs: number | null;
+  badge: string | null;
+  message: string;
+};
+
 export type SessionCircuitAnalysis = {
   /** True when the session has recorded per-block timing or rounds to display. */
   hasTrackedData: boolean;
   circuits: CircuitComparison[];
+  /** Comparisons for per-exercise timers that recorded >= 1 second. */
+  timedItems: ItemTimerComparison[];
   /** Concise highlights for the summary insight box (slower/faster callouts). */
   highlights: { tone: "push" | "strong"; text: string }[];
 };
@@ -473,7 +498,22 @@ export function analyzeSessionCircuits(
     };
   });
 
+  const timedItems = analyzeSessionItemTimers(session, history);
+
   const highlights: { tone: "push" | "strong"; text: string }[] = [];
+  for (const t of timedItems) {
+    if (t.status === "faster") {
+      highlights.push({
+        tone: "strong",
+        text: `${t.itemName}${t.goalLabel ? ` (${t.goalLabel})` : ""}: ${t.message}`,
+      });
+    } else if (t.status === "slower") {
+      highlights.push({
+        tone: "push",
+        text: `${t.itemName}${t.goalLabel ? ` (${t.goalLabel})` : ""}: ${t.message}`,
+      });
+    }
+  }
   for (const c of circuits) {
     if (c.status === "slower" && c.durationMs !== null && c.deltaMs !== null) {
       const refMs =
@@ -502,7 +542,173 @@ export function analyzeSessionCircuits(
     }
   }
 
-  return { hasTrackedData, circuits, highlights };
+  return { hasTrackedData, circuits, timedItems, highlights };
+}
+
+// ---- Optional per-exercise completion timers --------------------------------
+
+/** Natural-language phrasing for elapsed-time differences. */
+export function describeNaturalDelta(absMs: number): string {
+  const sec = Math.round(Math.max(0, absMs) / 1000);
+  if (sec >= 45 && sec < 60) return "almost a full minute";
+  if (sec >= 60 && sec <= 70) return "a full minute";
+  if (sec < 45) return `${sec} second${sec === 1 ? "" : "s"}`;
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  if (rem >= 48) return `almost ${mins + 1} minutes`;
+  if (rem <= 10) return `${mins} minute${mins === 1 ? "" : "s"}`;
+  return `${mins} min ${rem} sec`;
+}
+
+function findMatchingItemTimer(
+  past: PlannedSession,
+  target: Pick<ItemTimerTrack, "exerciseId" | "itemName">,
+): ItemTimerTrack | undefined {
+  if (!past.itemTimers || past.itemTimers.length === 0) return undefined;
+  if (target.exerciseId) {
+    const byEx = past.itemTimers.find(
+      (t) => t.exerciseId === target.exerciseId,
+    );
+    if (byEx) return byEx;
+  }
+  const norm = normalizeName(target.itemName);
+  if (!norm) return undefined;
+  return past.itemTimers.find((t) => normalizeName(t.itemName) === norm);
+}
+
+/** Returns prior ended sessions that timed the same exercise/activity, newest first. */
+export function getItemTimerHistory(
+  history: readonly AnySession[],
+  target: Pick<ItemTimerTrack, "exerciseId" | "itemName">,
+  options?: { excludeSessionId?: string; beforeMs?: number },
+): ItemTimerHistoryEntry[] {
+  const entries: ItemTimerHistoryEntry[] = [];
+  for (const s of history) {
+    if (!isPlannedSessionRecord(s) || s.status !== "ended") continue;
+    if (options?.excludeSessionId && s.id === options.excludeSessionId)
+      continue;
+    const recordedAt = s.finishedAt ?? s.startedAt;
+    if (options?.beforeMs !== undefined && recordedAt >= options.beforeMs)
+      continue;
+    const match = findMatchingItemTimer(s, target);
+    if (!match) continue;
+    const dur = itemTimerElapsedMs(match, s, recordedAt);
+    if (dur < MIN_RECORDED_MS) continue;
+    entries.push({
+      sessionId: s.id,
+      recordedAt,
+      durationMs: dur,
+      goalLabel: match.goalLabel,
+    });
+  }
+  entries.sort((a, b) => b.recordedAt - a.recordedAt);
+  return entries;
+}
+
+/** Brief benchmark label shown inline next to a timed exercise during an active workout. */
+export function activeItemTimerBenchmark(
+  session: PlannedSession,
+  track: ItemTimerTrack,
+  history: readonly AnySession[],
+): string | null {
+  const prior = getItemTimerHistory(history, track, {
+    excludeSessionId: session.id,
+  });
+  if (prior.length === 0) return null;
+  const last = prior[0];
+  return `Last ${formatCompactDuration(last.durationMs)}`;
+}
+
+/** Compares all recorded per-exercise timers in a finished session against prior runs. */
+export function analyzeSessionItemTimers(
+  session: PlannedSession,
+  history: readonly AnySession[],
+): ItemTimerComparison[] {
+  if (!session.itemTimers || session.itemTimers.length === 0) return [];
+  const endTs = session.finishedAt ?? session.startedAt;
+  const results: ItemTimerComparison[] = [];
+
+  for (const track of session.itemTimers) {
+    const durationMs = itemTimerElapsedMs(track, session, endTs);
+    if (durationMs < MIN_RECORDED_MS) continue;
+
+    const prior = getItemTimerHistory(history, track, {
+      excludeSessionId: session.id,
+      beforeMs: endTs,
+    });
+
+    if (prior.length === 0) {
+      results.push({
+        itemId: track.itemId,
+        blockId: track.blockId,
+        itemName: track.itemName,
+        goalLabel: track.goalLabel,
+        durationMs,
+        status: "first",
+        priorCount: 0,
+        lastDurationMs: null,
+        deltaMs: null,
+        badge: "Baseline set",
+        message: `Baseline set at ${formatCompactDuration(durationMs)} — future sessions will compare against this.`,
+      });
+      continue;
+    }
+
+    const last = prior[0];
+    const deltaMs = durationMs - last.durationMs;
+    const absDelta = Math.abs(deltaMs);
+    const meaningful = absDelta >= 5_000 && absDelta / last.durationMs >= 0.03;
+    const curText = formatCompactDuration(durationMs);
+    const lastText = formatCompactDuration(last.durationMs);
+
+    if (!meaningful) {
+      results.push({
+        itemId: track.itemId,
+        blockId: track.blockId,
+        itemName: track.itemName,
+        goalLabel: track.goalLabel,
+        durationMs,
+        status: "steady",
+        priorCount: prior.length,
+        lastDurationMs: last.durationMs,
+        deltaMs,
+        badge: `On pace (${lastText})`,
+        message: `Matched last time's performance (${curText} vs ${lastText}) — right on pace.`,
+      });
+    } else if (deltaMs < 0) {
+      const phrase = describeNaturalDelta(absDelta);
+      results.push({
+        itemId: track.itemId,
+        blockId: track.blockId,
+        itemName: track.itemName,
+        goalLabel: track.goalLabel,
+        durationMs,
+        status: "faster",
+        priorCount: prior.length,
+        lastDurationMs: last.durationMs,
+        deltaMs,
+        badge: `${formatSignedDelta(deltaMs)} faster`,
+        message: `You improved your time by ${phrase}! (${curText} vs ${lastText} last time)`,
+      });
+    } else {
+      const phrase = describeNaturalDelta(absDelta);
+      results.push({
+        itemId: track.itemId,
+        blockId: track.blockId,
+        itemName: track.itemName,
+        goalLabel: track.goalLabel,
+        durationMs,
+        status: "slower",
+        priorCount: prior.length,
+        lastDurationMs: last.durationMs,
+        deltaMs,
+        badge: `${formatSignedDelta(deltaMs)} slower`,
+        message: `You were ${phrase} behind last time's performance (${curText} vs ${lastText}).`,
+      });
+    }
+  }
+
+  return results;
 }
 
 /**

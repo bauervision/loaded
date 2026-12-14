@@ -521,6 +521,7 @@ export function BlockDetail({ block }: { block: PlanBlock }) {
                 {x.kind === "strength" && (
                   <small> · {x.exercise.equipment}</small>
                 )}
+                {x.trackTime && <small className="timed-pill"> · Timed</small>}
               </strong>
               {x.kind === "strength" ? (
                 <StrengthLines item={x} circuit={block.kind === "circuit"} />

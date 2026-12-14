@@ -64,11 +64,13 @@ export default function QuickWorkoutSheet({
   const [lockedIds, setLockedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [trackTimers, setTrackTimers] = useState(false);
 
   // Generate a fresh workout each time the sheet opens.
   useEffect(() => {
     if (!open) return;
     setLockedIds(new Set());
+    setTrackTimers(false);
     setWorkout(
       generateQuickWorkout({
         category,
@@ -228,6 +230,25 @@ export default function QuickWorkoutSheet({
         </div>
       </div>
 
+      <button
+        type="button"
+        className="timer-toggle-row quick-timer-toggle"
+        role="switch"
+        aria-checked={trackTimers}
+        onClick={() => setTrackTimers((t) => !t)}
+      >
+        <span>
+          <strong>Add exercise timers</strong>
+          <small>Track completion time per exercise</small>
+        </span>
+        <span
+          className={`switch ${trackTimers ? "on" : ""}`}
+          aria-hidden="true"
+        >
+          <span />
+        </span>
+      </button>
+
       <div className="quick-preview" aria-live="polite">
         <div className="quick-preview-head">
           <div>
@@ -336,7 +357,20 @@ export default function QuickWorkoutSheet({
           className="primary"
           disabled={!workout}
           onClick={() => {
-            if (workout) onStart(workout);
+            if (!workout) return;
+            const ready: PlannedWorkout = trackTimers
+              ? {
+                  ...workout,
+                  blocks: workout.blocks.map(
+                    (b) =>
+                      ({
+                        ...b,
+                        items: b.items.map((x) => ({ ...x, trackTime: true })),
+                      }) as typeof b,
+                  ),
+                }
+              : workout;
+            onStart(ready);
           }}
         >
           Start workout

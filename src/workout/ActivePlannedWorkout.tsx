@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useState } from "react";
-import { activeCircuitCue } from "./circuitInsights";
+import { activeCircuitCue, activeItemTimerBenchmark } from "./circuitInsights";
 import {
   NOT_SET,
   formatCardioTarget,
@@ -11,6 +11,7 @@ import {
 import {
   blockElapsedMs,
   blockRounds,
+  itemTimerElapsedMs,
   plannedElapsedMs,
   type PlannedSession,
 } from "./plannedSession";
@@ -483,10 +484,83 @@ export default function ActivePlannedWorkout({
                   <ol className="chrono-circuit-items">
                     {currentBlock.items.map((item) => {
                       const cue = itemCue(item);
+                      const name = itemName(item);
+                      const track = session.itemTimers?.find(
+                        (t) => t.itemId === item.id,
+                      );
+                      if (!track) {
+                        return (
+                          <li key={item.id}>
+                            <strong>{name}</strong>
+                            {cue && <small>{cue}</small>}
+                          </li>
+                        );
+                      }
+                      const itemMs = itemTimerElapsedMs(
+                        track,
+                        session,
+                        tickNow,
+                      );
+                      const itemClock = formatElapsed(itemMs);
+                      const benchmark = activeItemTimerBenchmark(
+                        session,
+                        track,
+                        history,
+                      );
                       return (
-                        <li key={item.id}>
-                          <strong>{itemName(item)}</strong>
-                          {cue && <small>{cue}</small>}
+                        <li
+                          key={item.id}
+                          className={`has-item-timer status-${track.status}`}
+                        >
+                          <div className="item-timer-top">
+                            <strong>{name}</strong>
+                            <small>
+                              {[cue, benchmark].filter(Boolean).join(" · ")}
+                            </small>
+                          </div>
+                          <div className="item-timer-bar">
+                            <span
+                              className="item-timer-clock"
+                              aria-label={`${name} timer ${itemClock}`}
+                            >
+                              {track.status === "done" ? "✓ " : ""}
+                              {itemClock}
+                            </span>
+                            {running && (
+                              <div className="item-timer-actions">
+                                {track.status === "idle" && (
+                                  <button
+                                    type="button"
+                                    className="item-timer-btn start"
+                                    aria-label={`Start timer for ${name}`}
+                                    onClick={() => repo.startItemTimer(item.id)}
+                                  >
+                                    Start
+                                  </button>
+                                )}
+                                {track.status === "running" && (
+                                  <button
+                                    type="button"
+                                    className="item-timer-btn stop"
+                                    aria-label={`Stop timer for ${name}`}
+                                    onClick={() => repo.stopItemTimer(item.id)}
+                                  >
+                                    Done
+                                  </button>
+                                )}
+                                {track.status === "done" && (
+                                  <button
+                                    type="button"
+                                    className="item-timer-btn reset"
+                                    aria-label={`Reset timer for ${name}`}
+                                    onClick={() => repo.resetItemTimer(item.id)}
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </li>
                       );
                     })}

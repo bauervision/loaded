@@ -445,6 +445,30 @@ function StrengthEditor({
           ＋ Working set
         </button>
       )}
+      <button
+        type="button"
+        className="timer-toggle-row"
+        role="switch"
+        aria-checked={Boolean(item.trackTime)}
+        aria-label={`Add timer for ${name}`}
+        onClick={() =>
+          onChange({
+            ...item,
+            trackTime: item.trackTime ? undefined : true,
+          })
+        }
+      >
+        <span>
+          <strong>Add timer</strong>
+          <small>Track how long it takes to finish</small>
+        </span>
+        <span
+          className={`switch ${item.trackTime ? "on" : ""}`}
+          aria-hidden="true"
+        >
+          <span />
+        </span>
+      </button>
       <input
         className="text-input note-input"
         aria-label={`${name} notes`}
@@ -601,6 +625,30 @@ function NamedItemEditor({
           )}
         </span>
       </div>
+      <button
+        type="button"
+        className="timer-toggle-row"
+        role="switch"
+        aria-checked={Boolean(item.trackTime)}
+        aria-label={`Add timer for ${label}`}
+        onClick={() =>
+          onChange({
+            ...item,
+            trackTime: item.trackTime ? undefined : true,
+          } as CardioItem | StretchItem)
+        }
+      >
+        <span>
+          <strong>Add timer</strong>
+          <small>Track how long it takes to finish</small>
+        </span>
+        <span
+          className={`switch ${item.trackTime ? "on" : ""}`}
+          aria-hidden="true"
+        >
+          <span />
+        </span>
+      </button>
       <input
         className="text-input note-input"
         aria-label={`${label} notes`}
@@ -617,15 +665,17 @@ function NamedItemEditor({
 
 function itemSummary(block: PlanBlock, i: number): string {
   const x = block.items[i];
-  if (x.kind === "strength")
-    return x.working.length
-      ? formatSetSequence(x.working)
-      : x.warmup.length
-        ? "Warmup only"
-        : "Target not set";
-  return x.kind === "cardio"
-    ? formatCardioTarget(x.target)
-    : formatStretchTarget(x.target);
+  const base =
+    x.kind === "strength"
+      ? x.working.length
+        ? formatSetSequence(x.working)
+        : x.warmup.length
+          ? "Warmup only"
+          : "Target not set"
+      : x.kind === "cardio"
+        ? formatCardioTarget(x.target)
+        : formatStretchTarget(x.target);
+  return x.trackTime ? `${base} · Timed` : base;
 }
 
 function BlockEditor({

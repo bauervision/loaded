@@ -18,6 +18,7 @@ import {
 import {
   MAX_BLOCK_ROUNDS,
   type BlockSessionTrack,
+  type ItemTimerTrack,
   type PlannedSession,
 } from "./plannedSession";
 import { EQUIPMENT } from "./types";
@@ -77,7 +78,8 @@ const isStrength = (v: unknown) =>
   isSnapshot(v.exercise) &&
   isSets(v.warmup) &&
   isSets(v.working) &&
-  isStr(v.notes);
+  isStr(v.notes) &&
+  (v.trackTime === undefined || typeof v.trackTime === "boolean");
 
 const isCardioTarget = (v: unknown): v is CardioTarget =>
   isObj(v) &&
@@ -102,6 +104,7 @@ const isNamedItem = (v: unknown, kind: string) =>
   (v.exercise === undefined || isSnapshot(v.exercise)) &&
   isStr(v.name) &&
   isStr(v.notes) &&
+  (v.trackTime === undefined || typeof v.trackTime === "boolean") &&
   (kind === "cardio" ? isCardioTarget(v.target) : isStretchTarget(v.target)) &&
   !namedTargetError(v.target as CardioTarget | StretchTarget);
 
@@ -158,6 +161,17 @@ const isBlockTrack = (v: unknown): v is BlockSessionTrack =>
   (v.activeSince === null || isTime(v.activeSince)) &&
   isInt(v.rounds, 0, MAX_BLOCK_ROUNDS);
 
+const isItemTimer = (v: unknown): v is ItemTimerTrack =>
+  isObj(v) &&
+  isId(v.itemId) &&
+  isId(v.blockId) &&
+  isStr(v.itemName) &&
+  (v.exerciseId === undefined || isId(v.exerciseId)) &&
+  (v.goalLabel === undefined || isStr(v.goalLabel)) &&
+  isTime(v.accumulatedMs) &&
+  (v.runningSince === null || isTime(v.runningSince)) &&
+  (v.status === "idle" || v.status === "running" || v.status === "done");
+
 export const isPlannedSession = (v: unknown): v is PlannedSession =>
   isObj(v) &&
   isId(v.id) &&
@@ -175,6 +189,9 @@ export const isPlannedSession = (v: unknown): v is PlannedSession =>
   (v.blockStats === undefined ||
     (isList(v.blockStats, PLAN_LIMITS.blocks) &&
       v.blockStats.every(isBlockTrack))) &&
+  (v.itemTimers === undefined ||
+    (isList(v.itemTimers, PLAN_LIMITS.blocks * PLAN_LIMITS.items) &&
+      v.itemTimers.every(isItemTimer))) &&
   ((v.status === "active" && v.finishedAt === undefined) ||
     (v.status === "ended" && isTime(v.finishedAt)));
 
